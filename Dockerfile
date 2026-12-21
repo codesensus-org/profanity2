@@ -44,10 +44,10 @@ RUN mkdir -p /etc/OpenCL/vendors \
 ENV NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
-# profanity2 loads keccak.cl/profanity.cl and stores its compiled kernel cache
+# profanity2 loads keccak.cl/bitcoin.cl/profanity.cl and stores its compiled kernel cache
 # relative to the working directory, so the binary has to run from here.
 WORKDIR /opt/profanity2
-COPY --from=build /src/profanity2.x64 /src/keccak.cl /src/profanity.cl ./
+COPY --from=build /src/profanity2.x64 /src/keccak.cl /src/bitcoin.cl /src/profanity.cl ./
 COPY LICENSE ./
 COPY docker/entrypoint.sh /usr/local/bin/profanity2-entrypoint
 RUN chmod +x /usr/local/bin/profanity2-entrypoint && mkdir -p /workspace

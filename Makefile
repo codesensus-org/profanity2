@@ -35,7 +35,7 @@ else
 	endif
 endif
 
-HEADERS=ArgParser.hpp CLMemory.hpp create2.hpp Dispatcher.hpp help.hpp lexical_cast.hpp Mode.hpp precomp.hpp SpeedSample.hpp types.hpp
+HEADERS=ArgParser.hpp bitcoin.hpp CLMemory.hpp create2.hpp Dispatcher.hpp help.hpp lexical_cast.hpp Mode.hpp precomp.hpp SpeedSample.hpp types.hpp
 
 all: $(SOURCES) $(EXECUTABLE)
 

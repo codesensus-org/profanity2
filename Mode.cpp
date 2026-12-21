@@ -1,7 +1,9 @@
 #include "Mode.hpp"
+#include "bitcoin.hpp"
+#include <algorithm>
 #include <stdexcept>
 
-Mode::Mode() : target(ADDRESS), score(0) {
+Mode::Mode() : target(ADDRESS), bech32Checksum(false), score(0) {
 
 }
 
@@ -131,6 +133,8 @@ std::string Mode::transformName() const {
 			return "Contract";
 		case CREATE2:
 			return "Create2";
+		case BITCOIN:
+			return "Bitcoin";
 		default:
 			throw "No name for target";
 	}
@@ -170,4 +174,69 @@ Mode Mode::doubles() {
 	r.name = "doubles";
 	r.scorer = "doubles";
 	return r;
+}
+
+// The same encoding as Mode::matching, over bech32 characters: the pinned ones
+// alone in data1 and data2, their count and the mask's length in the last
+// entry of each. A mask of all thirty-eight characters is anchored where it is
+// written and a shorter one floats, as for hex.
+Mode Mode::bech32(const std::string strMask) {
+	Mode r;
+	r.name = "bech32";
+	r.scorer = "bech32";
+
+	if (strMask.empty() || strMask.size() > PROFANITY_BECH32_CHARS) {
+		throw std::runtime_error("bech32 mask must be 1 to " + std::to_string(PROFANITY_BECH32_CHARS) + " characters, got " + std::to_string(strMask.size()));
+	}
+
+	std::fill(r.data1, r.data1 + sizeof(r.data1), cl_uchar(0));
+	std::fill(r.data2, r.data2 + sizeof(r.data2), cl_uchar(0));
+
+	cl_uchar pinned = 0;
+	size_t lastPinned = 0;
+
+	for (size_t i = 0; i < strMask.size(); ++i) {
+		if (bech32Wildcard(strMask[i])) {
+			continue;
+		}
+
+		const int value = bech32Value(strMask[i]);
+		if (value < 0) {
+			throw std::runtime_error(std::string("'") + strMask[i] + "' is not a bech32 character: the alphabet is " + g_bech32Charset + " (no 1, b, i or o), and ? is a wildcard");
+		}
+
+		r.data1[pinned] = static_cast<cl_uchar>(i);
+		r.data2[pinned] = static_cast<cl_uchar>(value);
+		lastPinned = i;
+		++pinned;
+	}
+
+	r.data1[PROFANITY_MODE_DATA - 1] = pinned;
+	r.data2[PROFANITY_MODE_DATA - 1] = static_cast<cl_uchar>(strMask.size());
+
+	// Anchored, the mask reaches the checksum only if it pins something there.
+	// Floating, it can be slid as far as the end, so it always can.
+	r.bech32Checksum = (strMask.size() < PROFANITY_BECH32_CHARS) || (pinned > 0 && lastPinned >= PROFANITY_BECH32_DATA_CHARS);
+
+	return r;
+}
+
+// Counting is over all thirty-eight characters, checksum included: those are
+// in the address as much as any.
+Mode Mode::bech32Count(const char charCounted) {
+	const int value = bech32Value(charCounted);
+	if (value < 0) {
+		throw std::runtime_error(std::string("'") + charCounted + "' is not a bech32 character: the alphabet is " + g_bech32Charset);
+	}
+
+	Mode r;
+	r.name = "bech32count";
+	r.scorer = "bech32count";
+	r.data1[0] = static_cast<cl_uchar>(value);
+	r.bech32Checksum = true;
+	return r;
+}
+
+bool Mode::isBech32() const {
+	return this->scorer == "bech32" || this->scorer == "bech32count";
 }

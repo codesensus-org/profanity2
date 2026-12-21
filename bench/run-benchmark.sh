@@ -222,7 +222,7 @@ run_once() {
 	: >"$out"
 	: >"$err"
 
-	# profanity2 reads keccak.cl and profanity.cl from the working directory
+	# profanity2 reads its .cl kernels from the working directory
 	# and caches the compiled kernel there, hence the cd into the revision's
 	# own directory.
 	# shellcheck disable=SC2086

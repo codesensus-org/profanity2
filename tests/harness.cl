@@ -606,43 +606,6 @@ __kernel void k_mod_sqr_ptx(__global const mp_number * const X, __global mp_numb
 	R[id] = r;
 }
 #endif
-
-__kernel void k_mod_mul_oneshot_portable(__global const mp_number * const X, __global const mp_number * const Y, __global mp_number * const R) {
-	const size_t id = get_global_id(0);
-	mp_number x = X[id];
-	mp_number y = Y[id];
-	mp_number r;
-	mp_mod_mul_oneshot_portable(&r, &x, &y);
-	R[id] = r;
-}
-
-__kernel void k_mod_sqr_portable(__global const mp_number * const X, __global mp_number * const R) {
-	const size_t id = get_global_id(0);
-	mp_number x = X[id];
-	mp_number r;
-	mp_mod_sqr_portable(&r, &x);
-	R[id] = r;
-}
-
-#ifdef PROFANITY_PTX_MP
-__kernel void k_mod_mul_oneshot_ptx(__global const mp_number * const X, __global const mp_number * const Y, __global mp_number * const R) {
-	const size_t id = get_global_id(0);
-	mp_number x = X[id];
-	mp_number y = Y[id];
-	mp_number r;
-	mp_mod_mul_oneshot_ptx(&r, &x, &y);
-	R[id] = r;
-}
-
-__kernel void k_mod_sqr_ptx(__global const mp_number * const X, __global mp_number * const R) {
-	const size_t id = get_global_id(0);
-	mp_number x = X[id];
-	mp_number r;
-	mp_mod_sqr_ptx(&r, &x);
-	R[id] = r;
-}
-#endif
-
 // ---- sparse keccak EOA/contract equivalence kernels ----
 __kernel void k_keccak_eoa_ab(
 		__global const ulong * const pIn,
@@ -926,4 +889,62 @@ __kernel void bench_mod_mul_old(__global mp_number * const X, __global const mp_
 	}
 
 	X[id] = x;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Bitcoin                                                                   */
+/* ------------------------------------------------------------------------ */
+/* HASH160 of a compressed point, and the bech32 scorers, over inputs the host
+ * hands them — see tests/test_bitcoin.cpp. */
+
+__kernel void k_hash160(__global const mp_number * const xs, __global const uint * const parities, __global uchar * const hashes) {
+	const size_t id = get_global_id(0);
+	mp_number x = xs[id];
+	uint address[5];
+
+	bitcoin_hash160(x.d, parities[id], address);
+
+	for (int i = 0; i < 20; ++i) {
+		hashes[id * 20 + i] = profanity_byte(address, i);
+	}
+}
+
+/* The thirty-eight characters the scorers read, one a byte, so the host can
+ * check the layout and the checksum without going through a score. */
+__kernel void k_bech32_chars(__global const uchar * const hashes, __global uchar * const chars) {
+	const size_t id = get_global_id(0);
+
+	uint address[5] = { 0, 0, 0, 0, 0 };
+	for (int i = 0; i < 20; ++i) {
+		address[i >> 2] |= ((uint)hashes[id * 20 + i]) << ((i & 3) << 3);
+	}
+
+	ulong chunks[5];
+	profanity_bech32_chunks(address, chunks);
+
+	for (int i = 0; i < PROFANITY_BECH32_CHARS; ++i) {
+		chars[id * PROFANITY_BECH32_CHARS + i] = (uchar)bech32_char(chunks, i);
+	}
+}
+
+__kernel void k_score_bech32(__global const uchar * const hashes, __constant const uchar * const data1, __constant const uchar * const data2, __global int * const scores) {
+	const size_t id = get_global_id(0);
+
+	uint address[5] = { 0, 0, 0, 0, 0 };
+	for (int i = 0; i < 20; ++i) {
+		address[i >> 2] |= ((uint)hashes[id * 20 + i]) << ((i & 3) << 3);
+	}
+
+	scores[id] = profanity_score_fn_bech32(address, data1, data2);
+}
+
+__kernel void k_score_bech32count(__global const uchar * const hashes, __constant const uchar * const data1, __constant const uchar * const data2, __global int * const scores) {
+	const size_t id = get_global_id(0);
+
+	uint address[5] = { 0, 0, 0, 0, 0 };
+	for (int i = 0; i < 20; ++i) {
+		address[i >> 2] |= ((uint)hashes[id * 20 + i]) << ((i & 3) << 3);
+	}
+
+	scores[id] = profanity_score_fn_bech32count(address, data1, data2);
 }

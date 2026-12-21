@@ -242,6 +242,9 @@ int main(int argc, char * * argv) {
 		bool bModeNumbers = false;
 		std::string strModeLeading;
 		std::string strModeMatching;
+		std::string strModeBech32;
+		std::string strModeBech32Count;
+		bool bMineBitcoin = false;
 		std::string strPublicKey;
 		bool bModeLeadingRange = false;
 		bool bModeRange = false;
@@ -301,6 +304,9 @@ int main(int argc, char * * argv) {
 		argp.addSwitch('r', "min-score", scoreMin);
 		argp.addSwitch('V', "variants", variants);
 		argp.addSwitch('R', "rounds", rounds);
+		argp.addSwitch('B', "bitcoin", bMineBitcoin);
+		argp.addSwitch('\0', "bech32", strModeBech32);
+		argp.addSwitch('\0', "bech32-count", strModeBech32Count);
 
 		if (!argp.parse()) {
 			std::cout << "error: bad arguments, try again :<" << std::endl;
@@ -385,12 +391,37 @@ int main(int argc, char * * argv) {
 			mode = Mode::doubles();
 		} else if (bModeZeroBytes) {
 			mode = Mode::zeroBytes();
+		} else if (!strModeBech32.empty()) {
+			mode = Mode::bech32(strModeBech32);
+		} else if (!strModeBech32Count.empty()) {
+			if (strModeBech32Count.size() != 1) {
+				std::cout << "error: --bech32-count takes one bech32 character to count" << std::endl;
+				return 1;
+			}
+			mode = Mode::bech32Count(strModeBech32Count.front());
 		} else {
 			std::cout << g_strHelp << std::endl;
 			return 0;
 		}
 		
 		const bool bMineCreate2 = !strFactory.empty();
+
+		// A bech32 pattern only means anything against a bech32 address, so it
+		// asks for a Bitcoin search by itself. The other way round is refused
+		// rather than guessed at: a hex mode would grade the HASH160 as forty
+		// hex characters, which is not how anyone will ever see the address.
+		if (mode.isBech32()) {
+			bMineBitcoin = true;
+		} else if (bMineBitcoin && mode.scorer != "benchmark") {
+			std::cout << "error: --bitcoin is searched with --bech32 or --bech32-count, which read the address" << std::endl;
+			std::cout << "  as it is written; " << mode.name << " would grade the hash behind it as hex" << std::endl;
+			return 1;
+		}
+
+		if (bMineBitcoin && (bMineCreate2 || bMineContract)) {
+			std::cout << "error: --bitcoin is a key search for a native SegWit address, and has no contract to derive" << std::endl;
+			return 1;
+		}
 
 		create2 clCreate2;
 		std::fill((cl_uchar *) &clCreate2, (cl_uchar *) &clCreate2 + sizeof(clCreate2), cl_uchar(0));
@@ -448,6 +479,8 @@ int main(int argc, char * * argv) {
 
 		if (bMineCreate2) {
 			mode.target = CREATE2;
+		} else if (bMineBitcoin) {
+			mode.target = BITCOIN;
 		} else if (bMineContract) {
 			mode.target = CONTRACT;
 		} else {
@@ -465,6 +498,7 @@ int main(int argc, char * * argv) {
 		// needs them, because what a cached binary may be reused for is decided
 		// down there and these are what decides it.
 		const std::string strKeccak = readFile("keccak.cl");
+		const std::string strBitcoin = readFile("bitcoin.cl");
 		const std::string strVanity = readFile("profanity.cl");
 		const std::string strBuildOptions = "-D PROFANITY_INVERSE_SIZE=" + toString(inverseSize) + " -D PROFANITY_MAX_SCORE=" + toString(PROFANITY_MAX_SCORE)
 			+ " -D PROFANITY_INVERSE_STRIP=" + toString(inverseStrip) + " -D PROFANITY_INVERSE_GROUP=" + toString(inverseGroup)
@@ -477,6 +511,12 @@ int main(int argc, char * * argv) {
 			+ " -D PROFANITY_CREATE2_COUNTER_SHIFT=" + toString(PROFANITY_CREATE2_COUNTER_SHIFT)
 			+ " -D PROFANITY_VARIANTS=" + toString(variants)
 			+ " -D PROFANITY_ROUNDS=" + toString(rounds)
+			// The hash a point is turned into, and for a bech32 scorer
+			// whether the checksum is worth working out. Both are what the
+			// kernel is compiled into rather than told at run time, so a
+			// cached binary for one is never handed to the other.
+			+ (mode.target == BITCOIN ? " -D PROFANITY_BITCOIN=1" : "")
+			+ (mode.isBech32() ? std::string(" -D PROFANITY_BECH32_CHECKSUM=") + (mode.bech32Checksum ? "1" : "0") : "")
 			// The kernel decides for itself whether to use the inline-PTX
 			// multiprecision routines, from a macro only NVIDIA's compiler
 			// defines. This carries the way out of that decision across, since
@@ -505,7 +545,7 @@ int main(int argc, char * * argv) {
 				: " -D PROFANITY_ITERATE_SCORER=" + mode.scorer)
 			;
 
-		const uint64_t kernelId = fingerprint(strKeccak + strVanity + strBuildOptions);
+		const uint64_t kernelId = fingerprint(strKeccak + strBitcoin + strVanity + strBuildOptions);
 
 		// A CPU device instead of the graphics cards, not as well as them: one
 		// would contribute a rounding error's worth of hashes to a run with a
@@ -610,7 +650,7 @@ int main(int argc, char * * argv) {
 
 		if (bBuildFromSource) {
 			std::cout << "  Compiling kernel..." << std::flush;
-			const char * szKernels[] = { strKeccak.c_str(), strVanity.c_str() };
+			const char * szKernels[] = { strKeccak.c_str(), strBitcoin.c_str(), strVanity.c_str() };
 
 			clProgram = clCreateProgramWithSource(clContext, sizeof(szKernels) / sizeof(char *), szKernels, NULL, &errorCode);
 			if (printResult(clProgram, errorCode)) {

@@ -113,13 +113,16 @@ SPEED_WINDOW = 20
 
 # What a measurement aims the kernel at. The scorer stays "benchmark" -- it
 # scores nothing and prints only speed -- but the target picks the hashing
-# kernel, and account, contract, and CREATE2 are three different kernels with
-# three different speeds. A CREATE2 benchmark needs a factory and an init code
-# hash to shape its template; which ones makes no difference to the speed, so
-# these are the zero address and the keccak256 of nothing.
+# kernel, and account, contract, CREATE2 and Bitcoin are different kernels with
+# different speeds. A CREATE2 benchmark needs a factory and an init code hash
+# to shape its template; which ones makes no difference to the speed, so these
+# are the zero address and the keccak256 of nothing. The Bitcoin one hashes
+# with SHA-256 and RIPEMD-160 instead of keccak, and is measured without the
+# bech32 checksum a pattern that reaches it would add.
 TARGETS = {
     "account": [],
     "contract": ["--contract"],
+    "bitcoin": ["--bitcoin"],
     "create2": ["--create2", "0" * 40,
                 "--init-code-hash",
                 "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"],

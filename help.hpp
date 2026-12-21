@@ -100,6 +100,27 @@ usage: ./profanity2 [OPTIONS]
     and the salt printed beside every result is the whole 32 bytes to deploy
     with. Every scoring mode above works against it.
 
+  Bitcoin:
+    -B, --bitcoin           Score the native SegWit (bc1q...) address of each
+                            key rather than its Ethereum one. Implied by the two
+                            modes below, which are the only ones that read the
+                            address the way it is written; of the others only
+                            --benchmark is accepted alongside it.
+    --bech32 <mask>         Score on the 38 characters after "bc1q" matching
+                            given bech32 mask, the same way --matching does hex:
+                            a mask of all 38 is anchored where it is written and
+                            a shorter one is looked for anywhere. The alphabet is
+                            qpzry9x8gf2tvdw0s3jn54khce6mua7l in either case (no
+                            1, b, i or o), and ? is the wildcard -- not X, since x
+                            is a bech32 character. The last six characters are a
+                            checksum, worked out only when the mask can reach
+                            them, so an anchored prefix is the fastest search.
+    --bech32-count <char>   Score on how many of the 38 characters are the given
+                            one.
+
+    Results print the key words described in "Reading a result", unchanged:
+    the private key behind a bc1q address is derived exactly as for Ethereum.
+
   Range:
     -m, --min <0-15>        Set range minimum (inclusive), 0 is '0' 15 is 'f'.
     -M, --max <0-15>        Set range maximum (inclusive), 0 is '0' 15 is 'f'.
@@ -208,10 +229,13 @@ usage: ./profanity2 [OPTIONS]
     ./profanity2 --create2 FACTORY_ADDRESS --init-code-hash INIT_CODE_HASH --zero-bytes
     ./profanity2 --create2 FACTORY_ADDRESS --init-code-hash INIT_CODE_HASH \
                  --caller YOUR_ADDRESS --matching deadXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX --min-score 4
+    ./profanity2 --bech32 'cafe??????????????????????????????????' --min-score 4 -z HEX_PUBLIC_KEY_128_CHARS_LONG
+    ./profanity2 --bech32 'l7l' --min-score 3 -z HEX_PUBLIC_KEY_128_CHARS_LONG
 
   About:
-    profanity2 is a vanity address generator for Ethereum that utilizes
-    computing power from GPUs using OpenCL.
+    profanity2 is a vanity address generator for Ethereum, and for Bitcoin
+    native SegWit addresses, that utilizes computing power from GPUs using
+    OpenCL.
 
   Forked "profanity2":
     Author: 1inch Network <info@1inch.io>

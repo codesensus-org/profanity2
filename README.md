@@ -10,7 +10,7 @@ This repository is a performance-focused fork of [1inch/profanity2](https://gith
 Upstream's safety model is intact, and this fork rebuilds a highly optimized search loop around what modern GPUs are actually fast at: an RTX 5090 searches **5.8 GH/s** (over **3x** faster on the same hardware).
 
 Supports finding leading zeros (`0x000000000000...`), arbitrary prefixes/suffixes (`0xdeadbeef...`), a number of zero bytes (gas optimized), a contract landing on a chosen prefix, and more.\
-This fork also adds CREATE2 salt mining, floating pattern masks, streamed results above a score bar, and an autotuner that finds the right flags for whichever card it's running on.
+This fork also adds Bitcoin native SegWit (`bc1q…`) addresses, CREATE2 salt mining, floating pattern masks, streamed results above a score bar, and an autotuner that finds the right flags for whichever card it's running on.
 
 ## Safe by design
 
@@ -45,6 +45,8 @@ All measured on an RTX 5090; see the [Benchmarks](#benchmarks) section for other
 | `--range`, `--leading-range` | characters inside a hex range you set with `-m`/`-M` |
 | `--mirror` | an address mirrored around its center |
 | `--leading-doubles` | leading pairs of identical characters |
+| `--bech32 <mask>` | a Bitcoin `bc1q…` address matching a bech32 pattern, `?` as the wildcard; anchored at 38 characters, floating below |
+| `--bech32-count <c>` | as many of one bech32 character as possible in a `bc1q…` address |
 
 **Reporting** — by default only a result beating the best so far is printed,
 which is what you want when hunting the best available. When you know exactly
@@ -59,6 +61,21 @@ the salt's first 20 bytes the way front-running-proof factories require). The
 CREATE2 search covers the same ground as
 [create2crunch](https://github.com/0age/create2crunch), with all of the scoring
 modes above on top.
+
+**Bitcoin** — `--bech32` and `--bech32-count` (or `--bitcoin` with
+`--benchmark`) search for a native SegWit address: each key is hashed with
+SHA-256 and RIPEMD-160 instead of keccak, and graded on the 38 bech32
+characters after `bc1q`, the six-character checksum included. Only the hash
+and the scoring differ, so the point arithmetic, `--variants` and the key
+derivation below are exactly those of an Ethereum search. The checksum is
+worked out only when a pattern can reach it, so an anchored prefix is the
+cheapest search. Every fixed character multiplies the expected time by 32
+rather than 16, but each address is cheaper: SHA-256 and RIPEMD-160 are 32-bit
+work a GPU does natively, where keccak's 64-bit lanes are emulated. On an RTX
+5090 a bech32 prefix searched **8.6 GH/s** and a floating pattern 6.2 GH/s,
+against 4.7 GH/s for a hex prefix on the same flags; `--benchmark --bitcoin`
+reaches 9.8 GH/s at `-i 255 -I 16384 -S 16 -G 256 -V 6`, which
+`./autotune.py --target bitcoin` found to be the peak there.
 
 **Six addresses per point** (`--variants`) — secp256k1 has exactly six
 automorphisms, maps that turn one point into another with no point arithmetic:
@@ -81,6 +98,7 @@ a Docker image runs on rented machines with nothing to install; and
 - `--min-score` streamed reporting, replacing upstream's `--exact` — it works
   with every scoring mode, not just masks.
 - `--create2` salt mining with `--init-code-hash` and `--caller`.
+- Bitcoin native SegWit addresses with `--bech32` and `--bech32-count`.
 - `--variants`, `-S`/`-G`, `-R` performance controls.
 - `--cpu` for machines without a GPU.
 - `./autotune.py`, which measures the right flags instead of guessing them.
@@ -225,9 +243,14 @@ export INIT_CODE_HASH="0x21c35dbe1b344a2488cf3321d6ce542f8e9f305544ff09e4993a623
 ./profanity2.x64 --create2 $FACTORY --init-code-hash $INIT_CODE_HASH --zero-bytes
 ./profanity2.x64 --create2 $FACTORY --init-code-hash $INIT_CODE_HASH \
     --caller 0xYOUR_ADDRESS --matching deadXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX --min-score 4
+
+# A Bitcoin address: bc1qcafe… (the 38 characters after bc1q, ? as wildcard)
+./profanity2.x64 --bech32 'cafe??????????????????????????????????' --min-score 4 -z $PUBLIC_KEY
+./profanity2.x64 --bech32 'l7l' --min-score 3 -z $PUBLIC_KEY
 ```
 
-Every additional fixed character multiplies the expected search time by 16.
+Every additional fixed character multiplies the expected search time by 16,
+or by 32 for a bech32 one.
 
 For CREATE2: the init code hash is the keccak256 of the **init code** — the
 bytes handed to CREATE2, constructor arguments included — not of the deployed
@@ -274,6 +297,12 @@ Skipping the transform leaves a perfectly valid key to a different address, so
 always verify: import the derived key into a wallet and check the address
 matches the one on the result line before sending anything to it. At the
 default `--variants 1` only `Private` ever appears.
+
+For a `bc1q…` result the private key is derived exactly the same way. A
+Bitcoin wallet wants it as WIF, compressed: the 32 bytes with `0x80` in front
+and `0x01` behind, Base58Check-encoded (it starts with `K` or `L`). Import it
+as a native SegWit (P2WPKH) key and check the wallet shows the address on the
+result line.
 
 ## Tuning your machine
 
@@ -331,6 +360,7 @@ cd tests && make && cd ..
 ./tests/test_correctness_ptx.x64      # PTX vs portable multiprecision, bit-exact
 ./tests/test_keccak_equiv.x64         # sparse keccak vs the generic rounds
 ./tests/test_scoring.x64              # every scoring mode
+./tests/test_bitcoin.x64              # HASH160, bech32 layout and checksum, bech32 scorers
 ./tests/bench_mod_mul_ptx.x64         # what the PTX path is worth in isolation
 ```
 

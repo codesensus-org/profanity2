@@ -17,6 +17,7 @@ enum HashTarget {
 	ADDRESS,
 	CONTRACT,
 	CREATE2,
+	BITCOIN,
 	HASH_TARGET_COUNT
 };
 
@@ -38,6 +39,11 @@ class Mode {
 		static Mode numbers();
 		static Mode doubles();
 
+		// Bitcoin native SegWit: the thirty-eight characters after "bc1q",
+		// in bech32's alphabet rather than hex. See bitcoin.hpp.
+		static Mode bech32(const std::string strMask);
+		static Mode bech32Count(const char charCounted);
+
 		std::string name;
 
 		// The scoring function this mode grades an address with, named as the
@@ -48,6 +54,16 @@ class Mode {
 		std::string scorer;
 
 		HashTarget target;
+
+		// Whether a bech32 scorer has to work out the checksum, which is the
+		// last six characters of an address: only when the pattern can reach
+		// them. A prefix never does, and is spared about a sixth of the hashing
+		// that the checksum would otherwise add to every address it grades.
+		bool bech32Checksum;
+
+		// Whether this mode reads an address the way a Bitcoin search writes
+		// it, which is the only target it makes sense against.
+		bool isBech32() const;
 		// Address, Contract, ...
 		std::string transformName() const;
 

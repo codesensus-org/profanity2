@@ -1026,6 +1026,13 @@ static inline uchar profanity_byte(const uint * const address, const int i) {
 // profanity_iterate so that one point can be hashed more than once: with
 // PROFANITY_VARIANTS at two it is called for the point and for its negation.
 static inline void profanity_address(const mp_number * const x, const mp_number * const y, const uchar bContract, uint * const address) {
+#if defined(PROFANITY_BITCOIN)
+	// A Bitcoin search hashes the compressed point instead — see bitcoin.cl.
+	// The address it scores is the twenty-byte HASH160 the bech32 address
+	// encodes, so everything from here on sees the same five words it always
+	// has. There is no contract to derive from one.
+	bitcoin_hash160(x->d, y->d[0] & 1, address);
+#else
 	ethhash h = { { 0 } };
 
 	// Initialize Keccak structure with point coordinates in big endian
@@ -1099,6 +1106,7 @@ static inline void profanity_address(const mp_number * const x, const mp_number 
 		address[3] = c.d[6];
 		address[4] = c.d[7];
 	}
+#endif /* PROFANITY_BITCOIN */
 }
 
 // After the above point addition this calculates the public address or
@@ -1784,9 +1792,9 @@ __kernel void profanity_iterate_score_##NAME( \
 	} \
 }
 
-// A run enqueues one scoring kernel out of the eighteen this file defines —
-// nine scorers against each of the two targets — and the other seventeen are
-// compiled for nothing. That is not a rounding error in the build: the iterate
+// A run enqueues one scoring kernel out of the twenty this file defines —
+// eleven iterate scorers and the CREATE2 ones — and the others are compiled for
+// nothing. That is not a rounding error in the build: the iterate
 // kernels carry the point arithmetic, the shared inverse and keccak through
 // PROFANITY_ROUNDS of them each, and dropping the eight a run will not ask for
 // takes about four fifths off the compile. What it buys is the wait before a
@@ -1816,6 +1824,8 @@ PROFANITY_SCORE_KERNEL(zerobytes)
 PROFANITY_SCORE_KERNEL(leadingrange)
 PROFANITY_SCORE_KERNEL(mirror)
 PROFANITY_SCORE_KERNEL(doubles)
+PROFANITY_SCORE_KERNEL(bech32)
+PROFANITY_SCORE_KERNEL(bech32count)
 #endif
 
 /* ------------------------------------------------------------------------ */

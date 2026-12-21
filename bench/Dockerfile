@@ -99,11 +99,12 @@ RUN mkdir -p /etc/OpenCL/vendors \
 ENV NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
-# Each revision keeps its own directory: profanity2 loads keccak.cl and
-# profanity.cl from the working directory and caches the compiled kernel
-# there, so the two builds must never share one.
-COPY --from=build /src/a/profanity2.x64 /src/a/keccak.cl /src/a/profanity.cl /opt/bench/a/
-COPY --from=build /src/b/profanity2.x64 /src/b/keccak.cl /src/b/profanity.cl /opt/bench/b/
+# Each revision keeps its own directory: profanity2 loads its kernels from the
+# working directory and caches the compiled kernel there, so the two builds
+# must never share one. Globbed because which .cl files there are depends on
+# the revision: bitcoin.cl only exists from the Bitcoin search onwards.
+COPY --from=build /src/a/profanity2.x64 /src/a/*.cl /opt/bench/a/
+COPY --from=build /src/b/profanity2.x64 /src/b/*.cl /opt/bench/b/
 COPY --from=src /src/a.ref /src/a.sha /src/b.ref /src/b.sha /src/timer.state /opt/bench/
 
 COPY run-benchmark.sh /usr/local/bin/bench

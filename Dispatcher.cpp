@@ -1,4 +1,5 @@
 #include "Dispatcher.hpp"
+#include "bitcoin.hpp"
 
 // Includes
 #include <stdexcept>
@@ -135,7 +136,14 @@ static void printResult(const std::string & what, const std::string & value, con
 	std::cout << ' ' << what << ": 0x" << value << ' ';
 
 	std::cout << mode.transformName();
-	std::cout << ": 0x" << toHex(r.foundHash, 20) << std::endl;
+
+	// A Bitcoin address is the twenty bytes written out in bech32, which is
+	// how anyone will ever read it, so it is printed that way and not as hex.
+	if (mode.target == BITCOIN) {
+		std::cout << ": " << bech32Address(r.foundHash) << std::endl;
+	} else {
+		std::cout << ": 0x" << toHex(r.foundHash, 20) << std::endl;
+	}
 }
 
 unsigned int getKernelExecutionTimeMicros(cl_event & e) {
