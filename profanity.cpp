@@ -269,6 +269,7 @@ int main(int argc, char * * argv) {
 		std::string strFactory3;
 		std::string strSaltHash;
 		std::string strSender;
+		std::string strSaltTail;
 		std::string strCaller;
 		std::string strInitCodeHash;
 		int scoreMin = 0;
@@ -303,6 +304,7 @@ int main(int argc, char * * argv) {
 		argp.addSwitch('\0', "create3", strFactory3);
 		argp.addSwitch('\0', "salt-hash", strSaltHash);
 		argp.addSwitch('\0', "sender", strSender);
+		argp.addSwitch('\0', "salt-tail", strSaltTail);
 		argp.addSwitch('a', "caller", strCaller);
 		argp.addSwitch('k', "init-code-hash", strInitCodeHash);
 		argp.addSwitch('z', "publicKey", strPublicKey);
@@ -438,8 +440,8 @@ int main(int argc, char * * argv) {
 			return 1;
 		}
 
-		if (!bMineCreate3 && (!strSaltHash.empty() || !strSender.empty())) {
-			std::cout << "error: --salt-hash and --sender say nothing without --create3" << std::endl;
+		if (!bMineCreate3 && (!strSaltHash.empty() || !strSender.empty() || !strSaltTail.empty())) {
+			std::cout << "error: --salt-hash, --sender and --salt-tail say nothing without --create3" << std::endl;
 			return 1;
 		}
 
@@ -482,6 +484,22 @@ int main(int argc, char * * argv) {
 				if (clCreate2.saltPrefix != 0 && !parseHex(strSender, clCreate2.sender, sizeof(clCreate2.sender))) {
 					std::cout << "error: --salt-hash " << strSaltHash << " needs --sender, the address that will call the factory, 40 hexadecimal characters" << std::endl;
 					return 1;
+				}
+
+				if (!strSaltTail.empty()) {
+					if (!parseHex(strSaltTail, clCreate2.saltTail, sizeof(clCreate2.saltTail))) {
+						std::cout << "error: --salt-tail takes the salt's last 16 bytes, 32 hexadecimal characters" << std::endl;
+						return 1;
+					}
+
+					// The counter moves to bytes 8 to 15, which a caller pinned
+					// over the first twenty would write over.
+					if (!strCaller.empty()) {
+						std::cout << "error: --salt-tail and --caller fix overlapping parts of the salt, pick one" << std::endl;
+						return 1;
+					}
+
+					clCreate2.tailed = 1;
 				}
 
 				if (clCreate2.saltPrefix == 0 && !strSender.empty()) {
@@ -563,8 +581,12 @@ int main(int argc, char * * argv) {
 			// counter lands in that hash when it does.
 			+ (mode.target == CREATE3
 				? " -D PROFANITY_CREATE3_SALT_PREFIX=" + toString((int) clCreate2.saltPrefix)
-					+ " -D PROFANITY_CREATE3_SALT_COUNTER_LANE=" + toString(create3SaltCounter(clCreate2.saltPrefix) / 8)
-					+ " -D PROFANITY_CREATE3_SALT_COUNTER_SHIFT=" + toString((create3SaltCounter(clCreate2.saltPrefix) % 8) * 8)
+					+ " -D PROFANITY_CREATE3_SALT_COUNTER_LANE=" + toString(create3SaltCounter(clCreate2.saltPrefix, saltCounterAt(clCreate2)) / 8)
+					+ " -D PROFANITY_CREATE3_SALT_COUNTER_SHIFT=" + toString((create3SaltCounter(clCreate2.saltPrefix, saltCounterAt(clCreate2)) % 8) * 8)
+					// And in the proxy's own preimage, past the 0xff and the
+					// factory, when the salt goes in unhashed.
+					+ " -D PROFANITY_CREATE3_COUNTER_LANE=" + toString((21 + saltCounterAt(clCreate2)) / 8)
+					+ " -D PROFANITY_CREATE3_COUNTER_SHIFT=" + toString(((21 + saltCounterAt(clCreate2)) % 8) * 8)
 				: "")
 			+ " -D PROFANITY_VARIANTS=" + toString(variants)
 			+ " -D PROFANITY_ROUNDS=" + toString(rounds)

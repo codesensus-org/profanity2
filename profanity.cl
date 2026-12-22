@@ -2021,10 +2021,67 @@ static inline ulong profanity_create3_salt_lane(__constant const uint * const pS
 }
 #endif
 
+// Where the counter goes in the proxy's preimage when the salt is not hashed:
+// where profanity_create2 puts it, unless the salt's tail is fixed and it sits
+// in bytes 8 to 15 instead — see PROFANITY_SALT_TAIL in create2.hpp.
+#if !defined(PROFANITY_CREATE3_COUNTER_LANE)
+#define PROFANITY_CREATE3_COUNTER_LANE PROFANITY_CREATE2_COUNTER_LANE
+#define PROFANITY_CREATE3_COUNTER_SHIFT PROFANITY_CREATE2_COUNTER_SHIFT
+#endif
+
+#if PROFANITY_CREATE3_SALT_PREFIX == 0 && PROFANITY_CREATE3_COUNTER_LANE != PROFANITY_CREATE2_COUNTER_LANE
+// One lane of the proxy's preimage, the counter straddling the lane named and
+// the next. Called at constant indices only, as profanity_create3_salt_lane is.
+static inline ulong profanity_create3_lane(__constant const uint * const pTemplate, const int i, const ulong swapped) {
+	const ulong lane = (ulong)pTemplate[2 * i] | ((ulong)pTemplate[2 * i + 1] << 32);
+	const ulong keepLow = ((ulong)1 << PROFANITY_CREATE3_COUNTER_SHIFT) - 1;
+
+	if (i == PROFANITY_CREATE3_COUNTER_LANE) {
+		return (lane & keepLow) | (swapped << PROFANITY_CREATE3_COUNTER_SHIFT);
+	}
+	if (i == PROFANITY_CREATE3_COUNTER_LANE + 1) {
+		return (lane & ~keepLow) | (swapped >> (64 - PROFANITY_CREATE3_COUNTER_SHIFT));
+	}
+	return lane;
+}
+
+static inline void profanity_create3_tailed(__constant const uint * const pTemplate, const ulong counter, uint * const address) {
+	const ulong swapped = bswap64(counter);
+	ethhash h;
+
+	h.q[0] = profanity_create3_lane(pTemplate, 0, swapped);
+	h.q[1] = profanity_create3_lane(pTemplate, 1, swapped);
+	h.q[2] = profanity_create3_lane(pTemplate, 2, swapped);
+	h.q[3] = profanity_create3_lane(pTemplate, 3, swapped);
+	h.q[4] = profanity_create3_lane(pTemplate, 4, swapped);
+	h.q[5] = profanity_create3_lane(pTemplate, 5, swapped);
+	h.q[6] = profanity_create3_lane(pTemplate, 6, swapped);
+	h.q[7] = profanity_create3_lane(pTemplate, 7, swapped);
+	h.q[8] = profanity_create3_lane(pTemplate, 8, swapped);
+	h.q[9] = profanity_create3_lane(pTemplate, 9, swapped);
+	h.q[10] = profanity_create3_lane(pTemplate, 10, swapped);
+	h.q[11] = 0; h.q[12] = 0; h.q[13] = 0; h.q[14] = 0; h.q[15] = 0;
+	h.q[16] = 0; h.q[17] = 0; h.q[18] = 0; h.q[19] = 0; h.q[20] = 0;
+	h.q[21] = 0; h.q[22] = 0; h.q[23] = 0; h.q[24] = 0;
+
+	sha3_keccakf_create2(&h);
+
+	address[0] = h.d[3];
+	address[1] = h.d[4];
+	address[2] = h.d[5];
+	address[3] = h.d[6];
+	address[4] = h.d[7];
+}
+#endif
+
 static inline void profanity_create3(__constant const uint * const pTemplate, __constant const uint * const pSalt, const ulong counter, uint * const address) {
 #if PROFANITY_CREATE3_SALT_PREFIX == 0
 	(void) pSalt;
+#if PROFANITY_CREATE3_COUNTER_LANE != PROFANITY_CREATE2_COUNTER_LANE
+	profanity_create3_tailed(pTemplate, counter, address);
+#else
 	profanity_create2(pTemplate, counter, address);
+#endif
 #else
 	const ulong swapped = bswap64(counter);
 	ethhash s;

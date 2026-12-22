@@ -64,6 +64,9 @@ struct Vector {
 	cl_ulong counter;          // its last 8; the 4 between are zero
 	const char * proxyHash;
 	const char * expected;
+	// The salt's last 16 bytes, when fixed: the counter is then bytes 8 to 15
+	// and everything in front of it zero. Left out, there is none.
+	const char * tail;
 };
 
 static const Vector g_vectors[] = {
@@ -117,16 +120,46 @@ static const Vector g_vectors[] = {
 		"bc36789e7a1e281436464229828f817d6612f7b477d66591ff96a9e064bcc98a",
 		"58c5ec2adc50f00ca33c73514b152ce75bc26bbe",
 	},
+	// The first was also asked of the 1inch Address NFT on mainnet:
+	// addressAndSaltForMagic(0x...cafebabe, 0x1234...7890) returns it.
+	{
+		"tail: 1inch Address NFT, magic 0x...cafebabe",
+		0, "1add4e55eceffd795b01d22203d280c93a2f1dc3", "0000000000000000000000000000000000000000", "0000000000000000000000000000000000000000", 0x00000000cafebabeULL,
+		"21c35dbe1b344a2488cf3321d6ce542f8e9f305544ff09e4993a62319a497c1f",
+		"ce704077095d477a0898b981693cdd4e55e4aa84",
+		"6eadd5abaf4022a0b19d52ada089475f",
+	},
+	{
+		"tail: a counter in every byte",
+		0, "1add4e55eceffd795b01d22203d280c93a2f1dc3", "0000000000000000000000000000000000000000", "0000000000000000000000000000000000000000", 0xfedcba9876543210ULL,
+		"21c35dbe1b344a2488cf3321d6ce542f8e9f305544ff09e4993a62319a497c1f",
+		"3e87c7c79506db45da4351e5c11a9cd261b8db2c",
+		"6eadd5abaf4022a0b19d52ada089475f",
+	},
+	{
+		"tail: with abi hashing on top",
+		32, "00000000000000000000000000000000deadbeef", "1234567890123456789012345678901234567890", "0000000000000000000000000000000000000000", 0x0123456789abcdefULL,
+		"21c35dbe1b344a2488cf3321d6ce542f8e9f305544ff09e4993a62319a497c1f",
+		"f9a982a28e4d7be1378d21d8d1ca19fd358c9ffb",
+		"6eadd5abaf4022a0b19d52ada089475f",
+	},
 };
 
 /* ------------------------------------------------------------------------ */
 
 // The options profanity.cpp adds for a CREATE3 search with this salt hash.
-static std::string create3Options(const int saltPrefix) {
-	const size_t at = create3SaltCounter((cl_uchar) saltPrefix);
+static std::string create3Options(const int saltPrefix, const bool tailed) {
+	const size_t counterAt = tailed ? 8 : 24;
+	const size_t at = create3SaltCounter((cl_uchar) saltPrefix, counterAt);
 	return " -D PROFANITY_CREATE3_SALT_PREFIX=" + std::to_string(saltPrefix)
 		+ " -D PROFANITY_CREATE3_SALT_COUNTER_LANE=" + std::to_string(at / 8)
-		+ " -D PROFANITY_CREATE3_SALT_COUNTER_SHIFT=" + std::to_string((at % 8) * 8);
+		+ " -D PROFANITY_CREATE3_SALT_COUNTER_SHIFT=" + std::to_string((at % 8) * 8)
+		+ " -D PROFANITY_CREATE3_COUNTER_LANE=" + std::to_string((21 + counterAt) / 8)
+		+ " -D PROFANITY_CREATE3_COUNTER_SHIFT=" + std::to_string(((21 + counterAt) % 8) * 8);
+}
+
+static bool tailed(const Vector & v) {
+	return v.tail != NULL && v.tail[0] != '\0';
 }
 
 struct Found {
@@ -157,6 +190,13 @@ static std::vector<Found> runCreate3Launch(const ClSetup & s, const Vector & v, 
 
 	cl_uchar salt[32] = { 0 };
 	std::copy(fixed.caller, fixed.caller + 20, salt);
+
+	if (tailed(v)) {
+		const auto tail = fromHex(v.tail);
+		std::copy(tail.begin(), tail.end(), fixed.saltTail);
+		std::copy(tail.begin(), tail.end(), salt + 16);
+		fixed.tailed = 1;
+	}
 
 	cl_uint words[PROFANITY_CREATE2_WORDS];
 	cl_uint saltWords[PROFANITY_CREATE3_SALT_WORDS];
@@ -251,19 +291,20 @@ static void testCounterMapping(const ClSetup & s, const Vector & v) {
 
 	g_failures += failures;
 	if (failures == 0) {
-		std::printf("PASS  salt hash %d: a launch searches base + id * rounds + round\n", v.saltPrefix);
+		std::printf("PASS  salt hash %d%s: a launch searches base + id * rounds + round\n", v.saltPrefix, tailed(v) ? ", fixed tail" : "");
 	}
 }
 
 int main() {
-	static const int prefixes[] = { 0, 20, 32 };
+	struct Build { int prefix; bool tailed; };
+	static const Build builds[] = { { 0, false }, { 20, false }, { 32, false }, { 0, true }, { 32, true } };
 
-	for (const int prefix : prefixes) {
-		ClSetup s = clSetup(create3Options(prefix));
+	for (const Build & build : builds) {
+		ClSetup s = clSetup(create3Options(build.prefix, build.tailed));
 		bool mapped = false;
 
 		for (const Vector & v : g_vectors) {
-			if (v.saltPrefix != prefix) {
+			if (v.saltPrefix != build.prefix || tailed(v) != build.tailed) {
 				continue;
 			}
 

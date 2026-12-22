@@ -65,6 +65,9 @@ address the factory's proxy deploys to, which no init code decides, with
 `--salt-hash packed|abi` and `--sender` for the factories that hash the salt
 with their caller first (ZeframLou's CREATE3Factory, CreateX, Axelar). A salt
 hashed that way costs three keccaks rather than CREATE3's two and CREATE2's one.
+`--salt-tail` fixes the salt's second half instead of its first, for factories
+that fill it in themselves — 1inch's Address NFT, whose `mint` takes the first
+16 bytes as its "magic".
 
 **Bitcoin** — `--bech32` and `--bech32-count` (or `--bitcoin` with
 `--benchmark`) search for a native SegWit address: each key is hashed with
@@ -248,6 +251,11 @@ export INIT_CODE_HASH="0x21c35dbe1b344a2488cf3321d6ce542f8e9f305544ff09e4993a623
 ./profanity2.x64 --create2 $FACTORY --init-code-hash $INIT_CODE_HASH --zero-bytes
 ./profanity2.x64 --create2 $FACTORY --init-code-hash $INIT_CODE_HASH \
     --caller 0xYOUR_ADDRESS --matching deadXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX --min-score 4
+
+# A 1inch Address NFT: the tail is the low 16 bytes of keccak256(your address),
+# and the first 16 bytes of the printed salt are the magic to mint(bytes16) with
+./profanity2.x64 --create3 0x1ADD4E55ecEffd795B01d22203D280c93A2F1dc3 \
+    --salt-tail $(cast keccak 0xYOUR_ADDRESS | cut -c35-) --matching dead --min-score 4
 
 # A CREATE3 salt for CreateX, which only you can deploy with, to the same
 # address on every chain, whatever the contract turns out to be

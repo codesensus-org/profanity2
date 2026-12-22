@@ -120,6 +120,13 @@ usage: ./profanity2 [OPTIONS]
                                       Axelar's Create3Deployer)
     --sender <address>      The address that will call the factory, which packed
                             and abi hash the salt with. Required with them.
+    --salt-tail <hex>       Fix the salt's last 16 bytes, 32 hexadecimal
+                            characters, and search its first 16 instead (the
+                            counter in bytes 8-15). For a factory that fills
+                            the second half itself, as 1inch's Address NFT
+                            fills it with the low half of keccak256(account)
+                            and takes the first as the "magic" to mint with.
+                            Not with --caller.
     -a, --caller            As for --create2. CreateX wants it, and wants it to
                             be the sender, to hash the salt as abi above; byte
                             20 of every salt is left zero, which CreateX reads

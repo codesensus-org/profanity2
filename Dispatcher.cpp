@@ -114,10 +114,10 @@ static std::string privateKeyFor(cl_ulong4 seed, cl_ulong round, const result & 
 
 // The salt a result was found at: this device's, with the counter the kernel
 // wrote over its last eight bytes put back the same way round.
-static std::string saltFor(const cl_uchar * const salt, const cl_ulong counter) {
+static std::string saltFor(const cl_uchar * const salt, const cl_ulong counter, const size_t at) {
 	cl_uchar found[32];
 	std::copy(salt, salt + 32, found);
-	applyCreate2Counter(found, counter);
+	applyCreate2Counter(found, counter, at);
 
 	return toHex(found, 32);
 }
@@ -278,10 +278,18 @@ Dispatcher::Device::Device(Dispatcher & parent, cl_context & clContext, cl_progr
 	std::copy(clCreate2.caller, clCreate2.caller + 20, m_salt);
 
 	// Three bytes of it under CREATE3, which leaves byte 20 at zero — see
-	// PROFANITY_CREATE3_NONCE.
-	const int nonceAt = mode.target == CREATE3 ? PROFANITY_CREATE3_NONCE : 20;
-	for (int i = nonceAt; i < 24; ++i) {
-		m_salt[i] = (cl_uchar)(nonce.s[0] >> ((i - 20) * 8));
+	// PROFANITY_CREATE3_NONCE. With a fixed tail the counter has moved to
+	// bytes 8 to 15 and the nonce goes in front of it instead.
+	if (clCreate2.tailed) {
+		std::copy(clCreate2.saltTail, clCreate2.saltTail + PROFANITY_SALT_TAIL, m_salt + 32 - PROFANITY_SALT_TAIL);
+		for (int i = 4; i < 8; ++i) {
+			m_salt[i] = (cl_uchar)(nonce.s[0] >> ((i - 4) * 8));
+		}
+	} else {
+		const int nonceAt = mode.target == CREATE3 ? PROFANITY_CREATE3_NONCE : 20;
+		for (int i = nonceAt; i < 24; ++i) {
+			m_salt[i] = (cl_uchar)(nonce.s[0] >> ((i - 20) * 8));
+		}
 	}
 
 	buildCreate2Template(m_memCreate2.data(), clCreate2, m_salt);
@@ -717,7 +725,7 @@ void Dispatcher::report(Device & d, const result & r, const cl_uchar score) {
 		// enqueued a launch after the one that produced them.
 		const cl_ulong counter = d.m_counterFound + (cl_ulong)r.foundId * m_rounds + r.foundRound;
 
-		printResult("Salt", saltFor(d.m_salt, counter), r, score, timeStart, m_mode);
+		printResult("Salt", saltFor(d.m_salt, counter, saltCounterAt(m_create2)), r, score, timeStart, m_mode);
 		return;
 	}
 

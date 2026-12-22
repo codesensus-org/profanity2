@@ -43,6 +43,10 @@ typedef struct {
 	// CREATE3 only — see below. Zero for a CREATE2 search.
 	cl_uchar sender[20];
 	cl_uchar saltPrefix;
+	// CREATE3 only: the salt's last sixteen bytes when they are fixed, which
+	// moves the counter to bytes 8 to 15. See PROFANITY_SALT_TAIL.
+	cl_uchar saltTail[16];
+	cl_uchar tailed;
 } create2;
 
 /* The preimage as the words a kernel copies into its hash state. The 0x01 that
@@ -90,9 +94,9 @@ static_assert(PROFANITY_CREATE2_COUNTER_LANE == 5, "profanity_create2 spells out
  * Big endian, so that a salt read off a printed line counts upwards the way it
  * is written — which order it is in changes nothing about the search, one salt
  * being as good as another, but the two sides have to agree on it. */
-inline void applyCreate2Counter(cl_uchar * const salt, const cl_ulong counter) {
+inline void applyCreate2Counter(cl_uchar * const salt, const cl_ulong counter, const size_t at = 24) {
 	for (int i = 0; i < 8; ++i) {
-		salt[24 + i] = (cl_uchar)(counter >> ((7 - i) * 8));
+		salt[at + i] = (cl_uchar)(counter >> ((7 - i) * 8));
 	}
 }
 
@@ -137,8 +141,19 @@ inline void applyCreate2Counter(cl_uchar * const salt, const cl_ulong counter) {
  * and a 20-byte one across lanes five and six, so the kernel is told the lane
  * and the shift as it is for CREATE2, and does without the mask at a shift of
  * zero. */
-inline size_t create3SaltCounter(const cl_uchar saltPrefix) {
-	return saltPrefix + 24;
+inline size_t create3SaltCounter(const cl_uchar saltPrefix, const size_t counterAt = 24) {
+	return saltPrefix + counterAt;
+}
+
+/* A salt whose last sixteen bytes are not the searcher's to choose. 1inch's
+ * Address NFT mints from a sixteen-byte "magic" and fills the rest of the salt
+ * with the low half of keccak256(account) itself, so a search for it varies the
+ * first half and keeps the second: the counter in bytes 8 to 15, the device
+ * nonce in 4 to 7, and the first four zero. Where the counter starts in the
+ * salt, either way: */
+#define PROFANITY_SALT_TAIL 16
+inline size_t saltCounterAt(const create2 & fixed) {
+	return fixed.tailed ? 8 : 24;
 }
 
 /* The salt's hash as the words a kernel copies into its hash state, packed as
