@@ -107,7 +107,9 @@ struct ClSetup {
 	cl_program program;
 };
 
-inline ClSetup clSetup() {
+// extraOptions goes on the end of the build options, for a test that needs the
+// compiler to keep something it would otherwise throw away (-cl-kernel-arg-info).
+inline ClSetup clSetup(const std::string & extraOptions = "") {
 	ClSetup s;
 
 	cl_uint numPlatforms = 0;
@@ -154,7 +156,7 @@ inline ClSetup clSetup() {
 	s.program = clCreateProgramWithSource(s.context, sizeof(szKernels) / sizeof(char *), szKernels, NULL, &errorCode);
 	clCheck(errorCode, "clCreateProgramWithSource");
 
-	if (clBuildProgram(s.program, 1, &s.device, buildOptions().c_str(), NULL, NULL) != CL_SUCCESS) {
+	if (clBuildProgram(s.program, 1, &s.device, (buildOptions() + extraOptions).c_str(), NULL, NULL) != CL_SUCCESS) {
 		size_t sizeLog = 0;
 		clGetProgramBuildInfo(s.program, s.device, CL_PROGRAM_BUILD_LOG, 0, NULL, &sizeLog);
 		std::string log(sizeLog, '\0');

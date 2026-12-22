@@ -8,6 +8,8 @@
 #   ./test_scoring.x64 [num_random_cases]
 #   ./test_create2.x64
 #   ./test_bitcoin.x64 [num_random_cases]
+#   ./test_kernel_args.x64
+#   ./test_results.x64 [seconds per run] [extra profanity2 arguments...]   (needs ../profanity2.x64 built)
 #   ./bench_score_matching.x64 [items] [iterations]
 #   ./bench_mod_mul_pr49.x64 [global_size] [iterations] [repetitions]
 #
@@ -16,7 +18,7 @@
 
 CC=g++
 CDEFINES=
-EXECUTABLES=test_correctness_pr49.x64 test_correctness_ptx.x64 test_scoring.x64 test_create2.x64 test_bitcoin.x64 test_correctness_oneshot.x64 test_keccak_equiv.x64 test_keccak_create2_equiv.x64 bench_score_matching.x64 bench_mod_mul_pr49.x64 bench_mod_mul_ptx.x64 bench_create2_state.x64 bench_address_state.x64
+EXECUTABLES=test_correctness_pr49.x64 test_correctness_ptx.x64 test_scoring.x64 test_create2.x64 test_bitcoin.x64 test_correctness_oneshot.x64 test_kernel_args.x64 test_results.x64 test_keccak_equiv.x64 test_keccak_create2_equiv.x64 bench_score_matching.x64 bench_mod_mul_pr49.x64 bench_mod_mul_ptx.x64 bench_create2_state.x64 bench_address_state.x64
 
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
@@ -46,6 +48,16 @@ test_create2.x64: test_create2.cpp testutil.hpp ../types.hpp ../create2.hpp ../M
 # bitcoin.hpp and the real Mode — the host's half of the agreement.
 test_bitcoin.x64: test_bitcoin.cpp testutil.hpp ../types.hpp ../bitcoin.hpp ../Mode.hpp ../Mode.cpp
 	$(CC) $(CFLAGS) $(CDEFINES) test_bitcoin.cpp ../Mode.cpp $(LDFLAGS) -o $@
+
+# The argument indices the dispatcher sets the scoring kernels' arguments at,
+# against the names the compiled kernels give those positions.
+test_kernel_args.x64: test_kernel_args.cpp testutil.hpp ../types.hpp ../kernelargs.hpp
+	$(CC) $(CFLAGS) $(CDEFINES) test_kernel_args.cpp $(LDFLAGS) -o $@
+
+# The whole program, dispatcher included: runs ../profanity2.x64 and checks the
+# key and score behind every line it prints.
+test_results.x64: test_results.cpp testutil.hpp ../types.hpp
+	$(CC) $(CFLAGS) $(CDEFINES) test_results.cpp $(LDFLAGS) -o $@
 
 bench_score_matching.x64: bench_score_matching.cpp testutil.hpp ../types.hpp ../Mode.hpp ../Mode.cpp
 	$(CC) $(CFLAGS) $(CDEFINES) bench_score_matching.cpp ../Mode.cpp $(LDFLAGS) -o $@

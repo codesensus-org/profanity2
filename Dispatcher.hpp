@@ -119,6 +119,7 @@ class Dispatcher {
 		void enqueueKernelDevice(Device & d, cl_kernel & clKernel, size_t worksizeGlobal, cl_event * pEvent);
 		void enqueueIterate(Device & d, cl_event * pEvent);
 
+		void setScoreMax(Device & d);
 		void handleResult(Device & d);
 		void handleFloorResult(Device & d);
 		void report(Device & d, const result & r, const cl_uchar score);

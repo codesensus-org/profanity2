@@ -1,5 +1,6 @@
 #include "Dispatcher.hpp"
 #include "bitcoin.hpp"
+#include "kernelargs.hpp"
 
 // Includes
 #include <stdexcept>
@@ -431,15 +432,15 @@ void Dispatcher::initBegin(Device & d) {
 
 	// Kernel arguments - profanity_iterate_score_*, which takes the inversion in
 	// as well and so wants no buffer to pass one through.
-	d.m_memPointsDeltaX.setKernelArg(d.m_kernelIterate, 0);
-	d.m_memPrevLambda.setKernelArg(d.m_kernelIterate, 1);
-	d.m_memResult.setKernelArg(d.m_kernelIterate, 2);
-	d.m_memData1.setKernelArg(d.m_kernelIterate, 3);
-	d.m_memData2.setKernelArg(d.m_kernelIterate, 4);
+	d.m_memPointsDeltaX.setKernelArg(d.m_kernelIterate, ITERATE_ARG_DELTA_X);
+	d.m_memPrevLambda.setKernelArg(d.m_kernelIterate, ITERATE_ARG_PREV_LAMBDA);
+	d.m_memResult.setKernelArg(d.m_kernelIterate, ITERATE_ARG_RESULT);
+	d.m_memData1.setKernelArg(d.m_kernelIterate, ITERATE_ARG_DATA1);
+	d.m_memData2.setKernelArg(d.m_kernelIterate, ITERATE_ARG_DATA2);
 
-	CLMemory<cl_uchar>::setKernelArg(d.m_kernelIterate, 5, d.m_clScoreMax); // Updated in handleResult(), pinned under a floor
-	CLMemory<cl_uchar>::setKernelArg(d.m_kernelIterate, 6, (cl_uchar) (m_bAppend ? 1 : 0));
-	CLMemory<cl_uchar>::setKernelArg(d.m_kernelIterate, 7, (cl_uchar) (m_mode.target == CONTRACT ? 1 : 0));
+	setScoreMax(d); // Updated in handleResult(), pinned under a floor
+	CLMemory<cl_uchar>::setKernelArg(d.m_kernelIterate, ITERATE_ARG_APPEND, (cl_uchar) (m_bAppend ? 1 : 0));
+	CLMemory<cl_uchar>::setKernelArg(d.m_kernelIterate, ITERATE_ARG_CONTRACT, (cl_uchar) (m_mode.target == CONTRACT ? 1 : 0));
 
 	// Seed device
 	initContinue(d);
@@ -460,12 +461,12 @@ void Dispatcher::initCreate2(Device & d) {
 
 	// Kernel arguments - profanity_create2_score_*. The counter the round
 	// starts at is the one argument that moves, and dispatch() sets it.
-	d.m_memResult.setKernelArg(d.m_kernelIterate, 0);
-	d.m_memData1.setKernelArg(d.m_kernelIterate, 1);
-	d.m_memData2.setKernelArg(d.m_kernelIterate, 2);
-	CLMemory<cl_uchar>::setKernelArg(d.m_kernelIterate, 3, d.m_clScoreMax); // Updated in handleResult(), pinned under a floor
-	CLMemory<cl_uchar>::setKernelArg(d.m_kernelIterate, 4, (cl_uchar) (m_bAppend ? 1 : 0));
-	d.m_memCreate2.setKernelArg(d.m_kernelIterate, 5);
+	d.m_memResult.setKernelArg(d.m_kernelIterate, CREATE2_ARG_RESULT);
+	d.m_memData1.setKernelArg(d.m_kernelIterate, CREATE2_ARG_DATA1);
+	d.m_memData2.setKernelArg(d.m_kernelIterate, CREATE2_ARG_DATA2);
+	setScoreMax(d); // Updated in handleResult(), pinned under a floor
+	CLMemory<cl_uchar>::setKernelArg(d.m_kernelIterate, CREATE2_ARG_APPEND, (cl_uchar) (m_bAppend ? 1 : 0));
+	d.m_memCreate2.setKernelArg(d.m_kernelIterate, CREATE2_ARG_TEMPLATE);
 
 	OpenCLException::throwIfError("failed to clear the result buffer", clFinish(d.m_clQueue));
 
@@ -579,7 +580,7 @@ void Dispatcher::dispatch(Device & d) {
 		d.m_counterFound = d.m_counterQueued;
 		d.m_counterQueued = d.m_round * m_size;
 
-		CLMemory<cl_ulong>::setKernelArg(d.m_kernelIterate, 6, d.m_counterQueued);
+		CLMemory<cl_ulong>::setKernelArg(d.m_kernelIterate, CREATE2_ARG_COUNTER_BASE, d.m_counterQueued);
 	}
 
 #ifdef PROFANITY_DEBUG
@@ -727,6 +728,14 @@ void Dispatcher::report(Device & d, const result & r, const cl_uchar score) {
 	printResult(g_variantNames[r.foundVariant], privateKeyFor(d.m_clSeed, round, r), r, score, timeStart, m_mode);
 }
 
+// The bar the kernel throws away everything under. The two families of kernel
+// take their arguments in different orders, having different numbers of them to
+// take — see kernelargs.hpp for what setting the wrong one did.
+void Dispatcher::setScoreMax(Device & d) {
+	const cl_uint index = m_mode.target == CREATE2 ? (cl_uint) CREATE2_ARG_SCORE_MAX : (cl_uint) ITERATE_ARG_SCORE_MAX;
+	CLMemory<cl_uchar>::setKernelArg(d.m_kernelIterate, index, d.m_clScoreMax);
+}
+
 void Dispatcher::handleResult(Device & d) {
 	if (m_bAppend) {
 		handleFloorResult(d);
@@ -738,10 +747,7 @@ void Dispatcher::handleResult(Device & d) {
 
 		if (r.found > 0 && i >= d.m_clScoreMax) {
 			d.m_clScoreMax = i;
-			// The bar the kernel throws away everything under. The two
-			// families of kernel take their arguments in different orders,
-			// having different numbers of them to take.
-			CLMemory<cl_uchar>::setKernelArg(d.m_kernelIterate, m_mode.target == CREATE2 ? 3 : 6, d.m_clScoreMax);
+			setScoreMax(d);
 
 			std::lock_guard<std::mutex> lock(m_mutex);
 			if (i >= m_clScoreMax) {

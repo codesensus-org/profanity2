@@ -361,6 +361,8 @@ cd tests && make && cd ..
 ./tests/test_keccak_equiv.x64         # sparse keccak vs the generic rounds
 ./tests/test_scoring.x64              # every scoring mode
 ./tests/test_bitcoin.x64              # HASH160, bech32 layout and checksum, bech32 scorers
+./tests/test_kernel_args.x64          # host argument indices vs the kernels' parameters
+./tests/test_results.x64              # runs ./profanity2.x64; every printed key and score checked
 ./tests/bench_mod_mul_ptx.x64         # what the PTX path is worth in isolation
 ```
 
