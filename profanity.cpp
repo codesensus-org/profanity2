@@ -266,6 +266,9 @@ int main(int argc, char * * argv) {
 		size_t variants = 1;
 		size_t rounds = 1;
 		std::string strFactory;
+		std::string strFactory3;
+		std::string strSaltHash;
+		std::string strSender;
 		std::string strCaller;
 		std::string strInitCodeHash;
 		int scoreMin = 0;
@@ -297,6 +300,9 @@ int main(int argc, char * * argv) {
 		argp.addSwitch('G', "inverse-group", inverseGroup);
 		argp.addSwitch('c', "contract", bMineContract);
 		argp.addSwitch('x', "create2", strFactory);
+		argp.addSwitch('\0', "create3", strFactory3);
+		argp.addSwitch('\0', "salt-hash", strSaltHash);
+		argp.addSwitch('\0', "sender", strSender);
 		argp.addSwitch('a', "caller", strCaller);
 		argp.addSwitch('k', "init-code-hash", strInitCodeHash);
 		argp.addSwitch('z', "publicKey", strPublicKey);
@@ -404,7 +410,8 @@ int main(int argc, char * * argv) {
 			return 0;
 		}
 		
-		const bool bMineCreate2 = !strFactory.empty();
+		const bool bMineCreate3 = !strFactory3.empty();
+		const bool bMineCreate2 = !strFactory.empty() || bMineCreate3;
 
 		// A bech32 pattern only means anything against a bech32 address, so it
 		// asks for a Bitcoin search by itself. The other way round is refused
@@ -426,20 +433,61 @@ int main(int argc, char * * argv) {
 		create2 clCreate2;
 		std::fill((cl_uchar *) &clCreate2, (cl_uchar *) &clCreate2 + sizeof(clCreate2), cl_uchar(0));
 
+		if (bMineCreate3 && !strFactory.empty()) {
+			std::cout << "error: --create2 and --create3 are two different addresses to score, pick one" << std::endl;
+			return 1;
+		}
+
+		if (!bMineCreate3 && (!strSaltHash.empty() || !strSender.empty())) {
+			std::cout << "error: --salt-hash and --sender say nothing without --create3" << std::endl;
+			return 1;
+		}
+
 		if (bMineCreate2) {
+			const std::string flag = bMineCreate3 ? "--create3" : "--create2";
+
 			if (bMineContract) {
-				std::cout << "error: --contract and --create2 are two different addresses to score, pick one" << std::endl;
+				std::cout << "error: --contract and " << flag << " are two different addresses to score, pick one" << std::endl;
 				return 1;
 			}
 
-			if (!parseHex(strFactory, clCreate2.factory, sizeof(clCreate2.factory))) {
-				std::cout << "error: --create2 takes the deploying contract's address, 40 hexadecimal characters" << std::endl;
+			if (!parseHex(bMineCreate3 ? strFactory3 : strFactory, clCreate2.factory, sizeof(clCreate2.factory))) {
+				std::cout << "error: " << flag << " takes the deploying contract's address, 40 hexadecimal characters" << std::endl;
 				return 1;
+			}
+
+			// The proxy a CREATE3 factory deploys is nearly always the same
+			// sixteen bytes, so its hash is the default rather than a demand.
+			if (bMineCreate3 && strInitCodeHash.empty()) {
+				strInitCodeHash = PROFANITY_CREATE3_PROXY_HASH;
 			}
 
 			if (strInitCodeHash.empty()) {
 				std::cout << "error: --create2 needs --init-code-hash, the keccak256 of the init code being deployed" << std::endl;
 				return 1;
+			}
+
+			if (bMineCreate3) {
+				if (strSaltHash.empty() || strSaltHash == "none") {
+					clCreate2.saltPrefix = 0;
+				} else if (strSaltHash == "packed") {
+					clCreate2.saltPrefix = 20;
+				} else if (strSaltHash == "abi") {
+					clCreate2.saltPrefix = 32;
+				} else {
+					std::cout << "error: --salt-hash is none, packed or abi, got " << strSaltHash << std::endl;
+					return 1;
+				}
+
+				if (clCreate2.saltPrefix != 0 && !parseHex(strSender, clCreate2.sender, sizeof(clCreate2.sender))) {
+					std::cout << "error: --salt-hash " << strSaltHash << " needs --sender, the address that will call the factory, 40 hexadecimal characters" << std::endl;
+					return 1;
+				}
+
+				if (clCreate2.saltPrefix == 0 && !strSender.empty()) {
+					std::cout << "error: --sender is what --salt-hash packed or abi hash the salt with, and the salt is not hashed" << std::endl;
+					return 1;
+				}
 			}
 
 			if (!parseHex(strInitCodeHash, clCreate2.initCodeHash, sizeof(clCreate2.initCodeHash))) {
@@ -455,7 +503,7 @@ int main(int argc, char * * argv) {
 			}
 		} else {
 			if (!strCaller.empty() || !strInitCodeHash.empty()) {
-				std::cout << "error: --caller and --init-code-hash say nothing without --create2" << std::endl;
+				std::cout << "error: --caller and --init-code-hash say nothing without --create2 or --create3" << std::endl;
 				return 1;
 			}
 
@@ -477,7 +525,9 @@ int main(int argc, char * * argv) {
 
 		std::cout << "Mode: " << mode.name << std::endl;
 
-		if (bMineCreate2) {
+		if (bMineCreate3) {
+			mode.target = CREATE3;
+		} else if (bMineCreate2) {
 			mode.target = CREATE2;
 		} else if (bMineBitcoin) {
 			mode.target = BITCOIN;
@@ -509,6 +559,13 @@ int main(int argc, char * * argv) {
 			// out from create2.hpp rather than written down again there.
 			+ " -D PROFANITY_CREATE2_COUNTER_LANE=" + toString(PROFANITY_CREATE2_COUNTER_LANE)
 			+ " -D PROFANITY_CREATE2_COUNTER_SHIFT=" + toString(PROFANITY_CREATE2_COUNTER_SHIFT)
+			// Whether a CREATE3 kernel hashes the salt first, and where its
+			// counter lands in that hash when it does.
+			+ (mode.target == CREATE3
+				? " -D PROFANITY_CREATE3_SALT_PREFIX=" + toString((int) clCreate2.saltPrefix)
+					+ " -D PROFANITY_CREATE3_SALT_COUNTER_LANE=" + toString(create3SaltCounter(clCreate2.saltPrefix) / 8)
+					+ " -D PROFANITY_CREATE3_SALT_COUNTER_SHIFT=" + toString((create3SaltCounter(clCreate2.saltPrefix) % 8) * 8)
+				: "")
 			+ " -D PROFANITY_VARIANTS=" + toString(variants)
 			+ " -D PROFANITY_ROUNDS=" + toString(rounds)
 			// The hash a point is turned into, and for a bech32 scorer
@@ -542,6 +599,8 @@ int main(int argc, char * * argv) {
 			// and it gets that for free by the name it looks under changing.
 			+ (mode.target == CREATE2
 				? " -D PROFANITY_CREATE2_SCORER=" + mode.scorer
+				: mode.target == CREATE3
+				? " -D PROFANITY_CREATE3_SCORER=" + mode.scorer
 				: " -D PROFANITY_ITERATE_SCORER=" + mode.scorer)
 			;
 
@@ -714,7 +773,7 @@ int main(int argc, char * * argv) {
 		// an account-tuned -I would ever ask for. Nothing here costs memory:
 		// a CREATE2 search allocates one element for its point buffers rather
 		// than one per work item.
-		if (mode.target == CREATE2 && !bNoScale) {
+		if (mode.isSaltSearch() && !bNoScale) {
 			const size_t floorItems = size_t(1) << 24;
 			const size_t before = inverseMultiple;
 			while (inverseSize * inverseMultiple < floorItems) {
@@ -722,7 +781,7 @@ int main(int argc, char * * argv) {
 			}
 
 			if (inverseMultiple != before) {
-				std::cout << "  CREATE2 pays no memory per work item, and is slow below about sixteen" << std::endl;
+				std::cout << "  A salt search pays no memory per work item, and is slow below about sixteen" << std::endl;
 				std::cout << "  million of them, so --inverse-multiple was raised " << before << " -> " << inverseMultiple
 					<< " (" << (inverseSize * inverseMultiple) / 1000000 << "M salts" << std::endl;
 				std::cout << "  per launch). A larger one is kept as given. --no-auto-scale turns this off." << std::endl;

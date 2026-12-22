@@ -100,6 +100,36 @@ usage: ./profanity2 [OPTIONS]
     and the salt printed beside every result is the whole 32 bytes to deploy
     with. Every scoring mode above works against it.
 
+  CREATE3:
+    --create3 <address>     Score the address a contract deployed through a
+                            CREATE3 factory would land at: the contract its
+                            CREATE2-deployed proxy creates at nonce 1. Takes the
+                            factory's address. What is deployed has no say in
+                            where it lands, so no init code is asked for, and
+                            --init-code-hash is the proxy's, defaulting to the
+                            one Solady, solmate and CreateX all deploy.
+    --salt-hash <scheme>    How the factory turns the salt it is given into the
+                            one it uses, which is what keeps anyone else from
+                            deploying at the address first:
+                              none    as given (Solady's or solmate's CREATE3
+                                      called directly; the default)
+                              packed  keccak256(abi.encodePacked(sender, salt))
+                                      (ZeframLou's CREATE3Factory)
+                              abi     keccak256(abi.encode(sender, salt))
+                                      (CreateX with --caller set to the sender,
+                                      Axelar's Create3Deployer)
+    --sender <address>      The address that will call the factory, which packed
+                            and abi hash the salt with. Required with them.
+    -a, --caller            As for --create2. CreateX wants it, and wants it to
+                            be the sender, to hash the salt as abi above; byte
+                            20 of every salt is left zero, which CreateX reads
+                            as "the same address on every chain".
+
+    The address scored is the last 20 bytes of
+      keccak256(0xd6 ++ 0x94 ++ proxy ++ 0x01)
+    where proxy is the CREATE2 address of the hashed salt, and the salt printed
+    is the one to hand the factory.
+
   Bitcoin:
     -B, --bitcoin           Score the native SegWit (bc1q...) address of each
                             key rather than its Ethereum one. Implied by the two
@@ -227,6 +257,8 @@ usage: ./profanity2 [OPTIONS]
     ./profanity2 --range -m 0 -M 1 -z HEX_PUBLIC_KEY_128_CHARS_LONG
     ./profanity2 --contract --leading 0 -z HEX_PUBLIC_KEY_128_CHARS_LONG
     ./profanity2 --create2 FACTORY_ADDRESS --init-code-hash INIT_CODE_HASH --zero-bytes
+    ./profanity2 --create3 ba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed --salt-hash abi \
+      --sender YOUR_ADDRESS --caller YOUR_ADDRESS --matching dead --min-score 4
     ./profanity2 --create2 FACTORY_ADDRESS --init-code-hash INIT_CODE_HASH \
                  --caller YOUR_ADDRESS --matching deadXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX --min-score 4
     ./profanity2 --bech32 'cafe??????????????????????????????????' --min-score 4 -z HEX_PUBLIC_KEY_128_CHARS_LONG

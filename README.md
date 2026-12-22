@@ -10,7 +10,7 @@ This repository is a performance-focused fork of [1inch/profanity2](https://gith
 Upstream's safety model is intact, and this fork rebuilds a highly optimized search loop around what modern GPUs are actually fast at: an RTX 5090 searches **5.8 GH/s** (over **3x** faster on the same hardware).
 
 Supports finding leading zeros (`0x000000000000...`), arbitrary prefixes/suffixes (`0xdeadbeef...`), a number of zero bytes (gas optimized), a contract landing on a chosen prefix, and more.\
-This fork also adds Bitcoin native SegWit (`bc1q…`) addresses, CREATE2 salt mining, floating pattern masks, streamed results above a score bar, and an autotuner that finds the right flags for whichever card it's running on.
+This fork also adds Bitcoin native SegWit (`bc1q…`) addresses, CREATE2 and CREATE3 salt mining, floating pattern masks, streamed results above a score bar, and an autotuner that finds the right flags for whichever card it's running on.
 
 ## Safe by design
 
@@ -60,7 +60,11 @@ CREATE2 deployment (`--create2` + `--init-code-hash`, with `--caller` to pin
 the salt's first 20 bytes the way front-running-proof factories require). The
 CREATE2 search covers the same ground as
 [create2crunch](https://github.com/0age/create2crunch), with all of the scoring
-modes above on top.
+modes above on top. A CREATE3 deployment (`--create3`) is scored too: the
+address the factory's proxy deploys to, which no init code decides, with
+`--salt-hash packed|abi` and `--sender` for the factories that hash the salt
+with their caller first (ZeframLou's CREATE3Factory, CreateX, Axelar). A salt
+hashed that way costs three keccaks rather than CREATE3's two and CREATE2's one.
 
 **Bitcoin** — `--bech32` and `--bech32-count` (or `--bitcoin` with
 `--benchmark`) search for a native SegWit address: each key is hashed with
@@ -98,6 +102,7 @@ a Docker image runs on rented machines with nothing to install; and
 - `--min-score` streamed reporting, replacing upstream's `--exact` — it works
   with every scoring mode, not just masks.
 - `--create2` salt mining with `--init-code-hash` and `--caller`.
+- `--create3` salt mining with `--salt-hash` and `--sender`.
 - Bitcoin native SegWit addresses with `--bech32` and `--bech32-count`.
 - `--variants`, `-S`/`-G`, `-R` performance controls.
 - `--cpu` for machines without a GPU.
@@ -244,6 +249,11 @@ export INIT_CODE_HASH="0x21c35dbe1b344a2488cf3321d6ce542f8e9f305544ff09e4993a623
 ./profanity2.x64 --create2 $FACTORY --init-code-hash $INIT_CODE_HASH \
     --caller 0xYOUR_ADDRESS --matching deadXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX --min-score 4
 
+# A CREATE3 salt for CreateX, which only you can deploy with, to the same
+# address on every chain, whatever the contract turns out to be
+./profanity2.x64 --create3 0xba5Ed099633D3B313e4D5F7bdc1305d3c28ba5Ed --salt-hash abi \
+    --sender 0xYOUR_ADDRESS --caller 0xYOUR_ADDRESS --matching dead --min-score 4
+
 # A Bitcoin address: bc1qcafe… (the 38 characters after bc1q, ? as wildcard)
 ./profanity2.x64 --bech32 'cafe??????????????????????????????????' --min-score 4 -z $PUBLIC_KEY
 ./profanity2.x64 --bech32 'l7l' --min-score 3 -z $PUBLIC_KEY
@@ -258,6 +268,12 @@ runtime code. Get it wrong and the search runs at full speed toward addresses
 that will never exist. The printed salt is the full 32 bytes to deploy with;
 verifying it needs one keccak (`keccak256(0xff ++ factory ++ salt ++
 init_code_hash)`, last 20 bytes) — do that before using it.
+
+For CREATE3: the salt hash has to be the factory's own, or the address is one it
+will never deploy to. Ask the factory where the printed salt goes before using
+it — CreateX's `computeCreate3Address(keccak256(abi.encode(sender, salt)))`,
+CREATE3Factory's `getDeployed(sender, salt)` — or simulate the deployment from
+the sender.
 
 ### 4. Derive the final private key
 

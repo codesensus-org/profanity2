@@ -40,6 +40,9 @@ typedef struct {
 	cl_uchar factory[20];
 	cl_uchar caller[20];
 	cl_uchar initCodeHash[32];
+	// CREATE3 only — see below. Zero for a CREATE2 search.
+	cl_uchar sender[20];
+	cl_uchar saltPrefix;
 } create2;
 
 /* The preimage as the words a kernel copies into its hash state. The 0x01 that
@@ -92,5 +95,77 @@ inline void applyCreate2Counter(cl_uchar * const salt, const cl_ulong counter) {
 		salt[24 + i] = (cl_uchar)(counter >> ((7 - i) * 8));
 	}
 }
+
+/* CREATE3                                                                  */
+/*
+ * A CREATE3 deployment is two: the factory deploys a fixed proxy with CREATE2,
+ * and the proxy deploys the contract with CREATE, as its first and only
+ * deployment. So the address is the last twenty bytes of
+ *
+ *     keccak256(0xd6 ++ 0x94 ++ proxy ++ 0x01)
+ *
+ * — the RLP of the proxy and a nonce of one, a contract's nonce starting there
+ * by EIP-161 — where proxy is the CREATE2 address above, with the proxy's init
+ * code in place of the contract's. Nothing about the contract itself goes in,
+ * which is the point of it: the same salt lands on the same address whatever is
+ * deployed there, on every chain the factory sits at the same address on.
+ *
+ * Which is also why most factories do not take the salt as it is given. Anyone
+ * watching the mempool could take it and deploy something else entirely at the
+ * address it was mined for, so they hash it with the address calling them
+ * first, and it is that hash which goes into the CREATE2:
+ *
+ *   none    the salt as given — Solady's or solmate's CREATE3 called directly
+ *   packed  keccak256(abi.encodePacked(sender, salt)), 52 bytes — ZeframLou's
+ *           CREATE3Factory
+ *   abi     keccak256(abi.encode(sender, salt)), 64 bytes — CreateX, when the
+ *           salt starts with the sender and a zero byte, and Axelar's deployer
+ *
+ * saltPrefix is how many bytes come before the salt in that hash: 0, 20 or 32.
+ */
+
+/* keccak256(0x67363d3d37363d34f03d5260086018f3), the proxy Solady, solmate and
+ * CreateX all deploy: the default for --init-code-hash under --create3. */
+#define PROFANITY_CREATE3_PROXY_HASH "21c35dbe1b344a2488cf3321d6ce542f8e9f305544ff09e4993a62319a497c1f"
+
+/* The salt's hash takes up to thirty-two bytes of prefix, thirty-two of salt and
+ * the byte that ends the message: nine lanes. */
+#define PROFANITY_CREATE3_SALT_WORDS 18
+
+/* Where the counter sits in that preimage: the salt's last eight bytes, after
+ * however much prefix there is. A 32-byte prefix puts it exactly in lane seven
+ * and a 20-byte one across lanes five and six, so the kernel is told the lane
+ * and the shift as it is for CREATE2, and does without the mask at a shift of
+ * zero. */
+inline size_t create3SaltCounter(const cl_uchar saltPrefix) {
+	return saltPrefix + 24;
+}
+
+/* The salt's hash as the words a kernel copies into its hash state, packed as
+ * buildCreate2Template packs its own. Only read when saltPrefix is not zero. */
+inline void buildCreate3SaltTemplate(cl_uint * const words, const create2 & fixed, const cl_uchar * const salt) {
+	cl_uchar preimage[PROFANITY_CREATE3_SALT_WORDS * 4] = { 0 };
+
+	// abi.encode pads an address on the left to a full word.
+	const size_t senderAt = fixed.saltPrefix == 32 ? 12 : 0;
+	if (fixed.saltPrefix != 0) {
+		std::copy(fixed.sender, fixed.sender + 20, preimage + senderAt);
+	}
+	std::copy(salt, salt + 32, preimage + fixed.saltPrefix);
+	preimage[fixed.saltPrefix + 32] = 0x01;
+
+	for (size_t i = 0; i < PROFANITY_CREATE3_SALT_WORDS; ++i) {
+		words[i] = (cl_uint) preimage[i * 4]
+			| ((cl_uint) preimage[i * 4 + 1] << 8)
+			| ((cl_uint) preimage[i * 4 + 2] << 16)
+			| ((cl_uint) preimage[i * 4 + 3] << 24);
+	}
+}
+
+/* The device nonce goes in the salt's bytes 21 to 23 for CREATE3 rather than 20
+ * to 23: CreateX reads byte 20 of a salt that starts with the sender as a flag,
+ * zero for the same address on every chain, one for this chain only and
+ * anything else a revert. Zero is what CREATE3 is for. */
+#define PROFANITY_CREATE3_NONCE 21
 
 #endif /* HPP_CREATE2 */

@@ -841,8 +841,13 @@ void profanity_init_seed(__global const point * const precomp, point * const p, 
 // rather than points, and every scalar multiplication below is code compiled
 // into its program for a kernel it will never enqueue. Dispatcher only creates
 // these two for a search with a key in it, so this follows the same condition
-// the target already decides — see initBegin and initCreate2.
-#if !defined(PROFANITY_CREATE2_SCORER)
+// the target already decides — see initBegin and initCreate2. A CREATE3 search
+// walks over salts too.
+#if defined(PROFANITY_CREATE2_SCORER) || defined(PROFANITY_CREATE3_SCORER)
+#define PROFANITY_SALT_SEARCH 1
+#endif
+
+#if !defined(PROFANITY_SALT_SEARCH)
 
 // The part of every work item's starting point that does not depend on the work
 // item. Only the top limb of the seed carries the index, so the other three
@@ -923,7 +928,7 @@ __kernel void profanity_init(__global const point * const precomp, __global mp_n
 	}
 }
 
-#endif /* !PROFANITY_CREATE2_SCORER */
+#endif /* !PROFANITY_SALT_SEARCH */
 
 // This kernel calculates several modular inversions at once with just one inverse.
 // It's an implementation of Algorithm 2.11 from Modern Computer Arithmetic:
@@ -949,6 +954,55 @@ __kernel void profanity_init(__global const point * const precomp, __global mp_n
 
 static inline uchar profanity_byte(const uint * const address, const int i) {
 	return (uchar)(address[i >> 2] >> ((i & 3) << 3));
+}
+
+// The address the contract an account deploys at a given nonce lands at, in
+// place of the account's own. Only nonces below 0x80 and RLP's zero are one
+// byte, which are the only two anything here asks for.
+static inline void profanity_contract(uint * const address, const ulong nonce) {
+	ethhash c;
+
+	// keccak(0xd6, 0x94, address, nonce) — the RLP of this account and the
+	// nonce, which is where the contract it deploys at that nonce lands. For
+	// an account that is 0x80, RLP's zero, its first transaction; for the
+	// CREATE3 proxy it is 0x01, a contract's nonce starting at one. Twenty-
+	// three bytes and the byte that ends the message after them, so three
+	// lanes and twenty-two empty ones.
+	//
+	// Written as whole lanes at indices the compiler knows for the same
+	// reason profanity_create2 is, and measured at +3.4% of a --contract
+	// search on an RTX 4090 against the loop of byte stores this replaced.
+	// The same rewrite is worth nothing at all to the account address above,
+	// which is why only this half of the function has had it — see
+	// tests/bench_address_state.cpp for both numbers.
+	//
+	// The address is five uints holding it little endian, so each lane takes
+	// whichever of them land in it, halved where one crosses the boundary.
+	c.q[0] = (ulong)0xd6                        // byte 0
+		| ((ulong)0x94 << 8)                    // byte 1
+		| ((ulong)address[0] << 16)             // bytes 2-5
+		| ((ulong)(address[1] & 0xFFFF) << 48); // bytes 6-7
+	c.q[1] = (ulong)(address[1] >> 16)          // bytes 8-9
+		| ((ulong)address[2] << 16)             // bytes 10-13
+		| ((ulong)(address[3] & 0xFFFF) << 48); // bytes 14-15
+	c.q[2] = (ulong)(address[3] >> 16)          // bytes 16-17
+		| ((ulong)address[4] << 16)             // bytes 18-21
+		| (nonce << 48)                          // byte 22
+		| ((ulong)0x01 << 56);                  // byte 23, ending the message
+	c.q[3] = 0; c.q[4] = 0; c.q[5] = 0; c.q[6] = 0;
+	c.q[7] = 0; c.q[8] = 0; c.q[9] = 0; c.q[10] = 0;
+	c.q[11] = 0; c.q[12] = 0; c.q[13] = 0; c.q[14] = 0;
+	c.q[15] = 0; c.q[16] = 0; c.q[17] = 0; c.q[18] = 0;
+	c.q[19] = 0; c.q[20] = 0; c.q[21] = 0; c.q[22] = 0;
+	c.q[23] = 0; c.q[24] = 0;
+
+	sha3_keccakf_contract(&c);
+
+	address[0] = c.d[3];
+	address[1] = c.d[4];
+	address[2] = c.d[5];
+	address[3] = c.d[6];
+	address[4] = c.d[7];
 }
 
 // This kernel performs en elliptical curve point addition. See:
@@ -1064,47 +1118,7 @@ static inline void profanity_address(const mp_number * const x, const mp_number 
 	address[4] = h.d[7];
 
 	if (bContract) {
-		ethhash c;
-
-		// keccak(0xd6, 0x94, address, 0x80) — the RLP of this account and a
-		// nonce of one, which is where the first contract it deploys lands.
-		// Twenty-three bytes and the byte that ends the message after them, so
-		// three lanes and twenty-two empty ones.
-		//
-		// Written as whole lanes at indices the compiler knows for the same
-		// reason profanity_create2 is, and measured at +3.4% of a --contract
-		// search on an RTX 4090 against the loop of byte stores this replaced.
-		// The same rewrite is worth nothing at all to the account address above,
-		// which is why only this half of the function has had it — see
-		// tests/bench_address_state.cpp for both numbers.
-		//
-		// The address is five uints holding it little endian, so each lane takes
-		// whichever of them land in it, halved where one crosses the boundary.
-		c.q[0] = (ulong)0xd6                        // byte 0
-			| ((ulong)0x94 << 8)                    // byte 1
-			| ((ulong)address[0] << 16)             // bytes 2-5
-			| ((ulong)(address[1] & 0xFFFF) << 48); // bytes 6-7
-		c.q[1] = (ulong)(address[1] >> 16)          // bytes 8-9
-			| ((ulong)address[2] << 16)             // bytes 10-13
-			| ((ulong)(address[3] & 0xFFFF) << 48); // bytes 14-15
-		c.q[2] = (ulong)(address[3] >> 16)          // bytes 16-17
-			| ((ulong)address[4] << 16)             // bytes 18-21
-			| ((ulong)0x80 << 48)                   // byte 22
-			| ((ulong)0x01 << 56);                  // byte 23, ending the message
-		c.q[3] = 0; c.q[4] = 0; c.q[5] = 0; c.q[6] = 0;
-		c.q[7] = 0; c.q[8] = 0; c.q[9] = 0; c.q[10] = 0;
-		c.q[11] = 0; c.q[12] = 0; c.q[13] = 0; c.q[14] = 0;
-		c.q[15] = 0; c.q[16] = 0; c.q[17] = 0; c.q[18] = 0;
-		c.q[19] = 0; c.q[20] = 0; c.q[21] = 0; c.q[22] = 0;
-		c.q[23] = 0; c.q[24] = 0;
-
-		sha3_keccakf_contract(&c);
-
-		address[0] = c.d[3];
-		address[1] = c.d[4];
-		address[2] = c.d[5];
-		address[3] = c.d[6];
-		address[4] = c.d[7];
+		profanity_contract(address, 0x80);
 	}
 #endif /* PROFANITY_BITCOIN */
 }
@@ -1815,7 +1829,7 @@ __kernel void profanity_iterate_score_##NAME( \
 
 #if defined(PROFANITY_ITERATE_SCORER)
 PROFANITY_SCORE_KERNEL_EXPAND(PROFANITY_ITERATE_SCORER)
-#elif !defined(PROFANITY_CREATE2_SCORER)
+#elif !defined(PROFANITY_SALT_SEARCH)
 PROFANITY_SCORE_KERNEL(benchmark)
 PROFANITY_SCORE_KERNEL(matching)
 PROFANITY_SCORE_KERNEL(leading)
@@ -1952,7 +1966,7 @@ __kernel void profanity_create2_score_##NAME( \
 
 #if defined(PROFANITY_CREATE2_SCORER)
 PROFANITY_CREATE2_KERNEL_EXPAND(PROFANITY_CREATE2_SCORER)
-#elif !defined(PROFANITY_ITERATE_SCORER)
+#elif !defined(PROFANITY_ITERATE_SCORER) && !defined(PROFANITY_CREATE3_SCORER)
 PROFANITY_CREATE2_KERNEL(benchmark)
 PROFANITY_CREATE2_KERNEL(matching)
 PROFANITY_CREATE2_KERNEL(leading)
@@ -1962,4 +1976,143 @@ PROFANITY_CREATE2_KERNEL(zerobytes)
 PROFANITY_CREATE2_KERNEL(leadingrange)
 PROFANITY_CREATE2_KERNEL(mirror)
 PROFANITY_CREATE2_KERNEL(doubles)
+#endif
+
+/* ------------------------------------------------------------------------ */
+/* CREATE3                                                                  */
+/* ------------------------------------------------------------------------ */
+// A CREATE3 address is the contract a CREATE2-deployed proxy deploys at nonce
+// one — see create2.hpp for the whole of it. So it is profanity_create2 over
+// the proxy's preimage, then profanity_contract over its address: two hashes
+// where CREATE2 takes one, and a third in front of them when the factory hashes
+// the salt with its caller before using it.
+//
+// That third is compiled in or out rather than branched on, by
+// PROFANITY_CREATE3_SALT_PREFIX: zero for a factory taking the salt as it is,
+// twenty or thirty-two for the bytes it hashes in front of the salt. With it,
+// the counter goes into that hash's preimage instead — at
+// PROFANITY_CREATE3_SALT_COUNTER_LANE and _SHIFT, worked out by the host from
+// create3SaltCounter — and its whole digest into the proxy's, so the CREATE2
+// template's salt is never read.
+#if !defined(PROFANITY_CREATE3_SALT_PREFIX)
+#define PROFANITY_CREATE3_SALT_PREFIX 0
+#endif
+
+#if PROFANITY_CREATE3_SALT_PREFIX != 0
+// One lane of the salt's hash: the template's, with the counter written over
+// the part of it the counter falls in. Called at constant indices only, so each
+// call folds to the one lane it is.
+static inline ulong profanity_create3_salt_lane(__constant const uint * const pSalt, const int i, const ulong swapped) {
+	const ulong lane = (ulong)pSalt[2 * i] | ((ulong)pSalt[2 * i + 1] << 32);
+
+#if PROFANITY_CREATE3_SALT_COUNTER_SHIFT == 0
+	return i == PROFANITY_CREATE3_SALT_COUNTER_LANE ? swapped : lane;
+#else
+	const ulong keepLow = ((ulong)1 << PROFANITY_CREATE3_SALT_COUNTER_SHIFT) - 1;
+
+	if (i == PROFANITY_CREATE3_SALT_COUNTER_LANE) {
+		return (lane & keepLow) | (swapped << PROFANITY_CREATE3_SALT_COUNTER_SHIFT);
+	}
+	if (i == PROFANITY_CREATE3_SALT_COUNTER_LANE + 1) {
+		return (lane & ~keepLow) | (swapped >> (64 - PROFANITY_CREATE3_SALT_COUNTER_SHIFT));
+	}
+	return lane;
+#endif
+}
+#endif
+
+static inline void profanity_create3(__constant const uint * const pTemplate, __constant const uint * const pSalt, const ulong counter, uint * const address) {
+#if PROFANITY_CREATE3_SALT_PREFIX == 0
+	(void) pSalt;
+	profanity_create2(pTemplate, counter, address);
+#else
+	const ulong swapped = bswap64(counter);
+	ethhash s;
+
+	// Up to sixty-five bytes: nine lanes, the rest empty.
+	s.q[0] = profanity_create3_salt_lane(pSalt, 0, swapped);
+	s.q[1] = profanity_create3_salt_lane(pSalt, 1, swapped);
+	s.q[2] = profanity_create3_salt_lane(pSalt, 2, swapped);
+	s.q[3] = profanity_create3_salt_lane(pSalt, 3, swapped);
+	s.q[4] = profanity_create3_salt_lane(pSalt, 4, swapped);
+	s.q[5] = profanity_create3_salt_lane(pSalt, 5, swapped);
+	s.q[6] = profanity_create3_salt_lane(pSalt, 6, swapped);
+	s.q[7] = profanity_create3_salt_lane(pSalt, 7, swapped);
+	s.q[8] = profanity_create3_salt_lane(pSalt, 8, swapped);
+	s.q[9] = 0; s.q[10] = 0; s.q[11] = 0; s.q[12] = 0;
+	s.q[13] = 0; s.q[14] = 0; s.q[15] = 0; s.q[16] = 0;
+	s.q[17] = 0; s.q[18] = 0; s.q[19] = 0; s.q[20] = 0;
+	s.q[21] = 0; s.q[22] = 0; s.q[23] = 0; s.q[24] = 0;
+
+	sha3_keccakf_digest(&s);
+
+	// The digest is the proxy's salt, which starts at byte 21 of its preimage:
+	// five bytes into lane two, so each of its four lanes splits across two of
+	// the preimage's, and the template keeps the factory's last five bytes in
+	// front of it and the init code hash's first three behind.
+	const ulong keepFront = ((ulong)1 << 40) - 1;
+	ethhash h;
+
+	h.q[0] = (ulong)pTemplate[0] | ((ulong)pTemplate[1] << 32);
+	h.q[1] = (ulong)pTemplate[2] | ((ulong)pTemplate[3] << 32);
+	h.q[2] = (((ulong)pTemplate[4] | ((ulong)pTemplate[5] << 32)) & keepFront) | (s.q[0] << 40);
+	h.q[3] = (s.q[0] >> 24) | (s.q[1] << 40);
+	h.q[4] = (s.q[1] >> 24) | (s.q[2] << 40);
+	h.q[5] = (s.q[2] >> 24) | (s.q[3] << 40);
+	h.q[6] = (s.q[3] >> 24) | (((ulong)pTemplate[12] | ((ulong)pTemplate[13] << 32)) & ~keepFront);
+	h.q[7] = (ulong)pTemplate[14] | ((ulong)pTemplate[15] << 32);
+	h.q[8] = (ulong)pTemplate[16] | ((ulong)pTemplate[17] << 32);
+	h.q[9] = (ulong)pTemplate[18] | ((ulong)pTemplate[19] << 32);
+	h.q[10] = (ulong)pTemplate[20] | ((ulong)pTemplate[21] << 32);
+	h.q[11] = 0; h.q[12] = 0; h.q[13] = 0; h.q[14] = 0; h.q[15] = 0;
+	h.q[16] = 0; h.q[17] = 0; h.q[18] = 0; h.q[19] = 0; h.q[20] = 0;
+	h.q[21] = 0; h.q[22] = 0; h.q[23] = 0; h.q[24] = 0;
+
+	sha3_keccakf_create2(&h);
+
+	address[0] = h.d[3];
+	address[1] = h.d[4];
+	address[2] = h.d[5];
+	address[3] = h.d[6];
+	address[4] = h.d[7];
+#endif
+
+	profanity_contract(address, 0x01);
+}
+
+// As PROFANITY_CREATE2_KERNEL, with the salt's hash template after the proxy's.
+#define PROFANITY_CREATE3_KERNEL(NAME) \
+__kernel void profanity_create3_score_##NAME( \
+		__global result * const pResult, \
+		__constant const uchar * const data1, \
+		__constant const uchar * const data2, \
+		const uchar scoreMax, \
+		const uchar bAppend, \
+		__constant const uint * const pTemplate, \
+		__constant const uint * const pSalt, \
+		const ulong counterBase) { \
+	const size_t id = get_global_id(0); \
+	const ulong counter = counterBase + (ulong)id * PROFANITY_ROUNDS; \
+	uint address[5]; \
+	for (uint round = 0; round < PROFANITY_ROUNDS; ++round) { \
+		profanity_create3(pTemplate, pSalt, counter + round, address); \
+		const int score = profanity_score_fn_##NAME(address, data1, data2); \
+		profanity_result_update(id, round, 0, address, pResult, score, scoreMax, bAppend); \
+	} \
+}
+
+#define PROFANITY_CREATE3_KERNEL_EXPAND(NAME) PROFANITY_CREATE3_KERNEL(NAME)
+
+#if defined(PROFANITY_CREATE3_SCORER)
+PROFANITY_CREATE3_KERNEL_EXPAND(PROFANITY_CREATE3_SCORER)
+#elif !defined(PROFANITY_ITERATE_SCORER) && !defined(PROFANITY_CREATE2_SCORER)
+PROFANITY_CREATE3_KERNEL(benchmark)
+PROFANITY_CREATE3_KERNEL(matching)
+PROFANITY_CREATE3_KERNEL(leading)
+PROFANITY_CREATE3_KERNEL(range)
+PROFANITY_CREATE3_KERNEL(rangeequal)
+PROFANITY_CREATE3_KERNEL(zerobytes)
+PROFANITY_CREATE3_KERNEL(leadingrange)
+PROFANITY_CREATE3_KERNEL(mirror)
+PROFANITY_CREATE3_KERNEL(doubles)
 #endif

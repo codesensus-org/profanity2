@@ -17,6 +17,7 @@ enum HashTarget {
 	ADDRESS,
 	CONTRACT,
 	CREATE2,
+	CREATE3,
 	BITCOIN,
 	HASH_TARGET_COUNT
 };
@@ -64,6 +65,8 @@ class Mode {
 		// Whether this mode reads an address the way a Bitcoin search writes
 		// it, which is the only target it makes sense against.
 		bool isBech32() const;
+		// CREATE2 and CREATE3: a search over salts, with no key or point in it.
+		bool isSaltSearch() const;
 		// Address, Contract, ...
 		std::string transformName() const;
 

@@ -45,4 +45,23 @@ enum Create2Arg : cl_uint {
 	CREATE2_ARG_COUNT
 };
 
+// profanity_create3_score_*: CREATE2's, with the salt's hash template before
+// the counter. Everything in front of it is where CREATE2 has it, so the
+// arguments the two share are set through the CREATE2 names.
+enum Create3Arg : cl_uint {
+	CREATE3_ARG_RESULT,
+	CREATE3_ARG_DATA1,
+	CREATE3_ARG_DATA2,
+	CREATE3_ARG_SCORE_MAX,
+	CREATE3_ARG_APPEND,
+	CREATE3_ARG_TEMPLATE,
+	CREATE3_ARG_SALT,
+	CREATE3_ARG_COUNTER_BASE,
+	CREATE3_ARG_COUNT
+};
+
+static_assert((cl_uint) CREATE3_ARG_TEMPLATE == (cl_uint) CREATE2_ARG_TEMPLATE
+	&& (cl_uint) CREATE3_ARG_SCORE_MAX == (cl_uint) CREATE2_ARG_SCORE_MAX
+	&& (cl_uint) CREATE3_ARG_APPEND == (cl_uint) CREATE2_ARG_APPEND, "CREATE3 takes CREATE2's arguments first");
+
 #endif /* HPP_KERNELARGS */

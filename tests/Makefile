@@ -7,6 +7,7 @@
 #   ./test_correctness_pr49.x64 [num_random_cases]
 #   ./test_scoring.x64 [num_random_cases]
 #   ./test_create2.x64
+#   ./test_create3.x64
 #   ./test_bitcoin.x64 [num_random_cases]
 #   ./test_kernel_args.x64
 #   ./test_results.x64 [seconds per run] [extra profanity2 arguments...]   (needs ../profanity2.x64 built)
@@ -18,7 +19,7 @@
 
 CC=g++
 CDEFINES=
-EXECUTABLES=test_correctness_pr49.x64 test_correctness_ptx.x64 test_scoring.x64 test_create2.x64 test_bitcoin.x64 test_correctness_oneshot.x64 test_kernel_args.x64 test_results.x64 test_keccak_equiv.x64 test_keccak_create2_equiv.x64 bench_score_matching.x64 bench_mod_mul_pr49.x64 bench_mod_mul_ptx.x64 bench_create2_state.x64 bench_address_state.x64
+EXECUTABLES=test_correctness_pr49.x64 test_correctness_ptx.x64 test_scoring.x64 test_create2.x64 test_create3.x64 test_bitcoin.x64 test_correctness_oneshot.x64 test_kernel_args.x64 test_results.x64 test_keccak_equiv.x64 test_keccak_create2_equiv.x64 bench_score_matching.x64 bench_mod_mul_pr49.x64 bench_mod_mul_ptx.x64 bench_create2_state.x64 bench_address_state.x64
 
 UNAME_S := $(shell uname -s)
 ifeq ($(UNAME_S),Darwin)
@@ -43,6 +44,9 @@ test_scoring.x64: test_scoring.cpp testutil.hpp ../types.hpp ../Mode.hpp ../Mode
 # it would pass on the two of them disagreeing.
 test_create2.x64: test_create2.cpp testutil.hpp ../types.hpp ../create2.hpp ../Mode.hpp
 	$(CC) $(CFLAGS) $(CDEFINES) test_create2.cpp $(LDFLAGS) -o $@
+
+test_create3.x64: test_create3.cpp testutil.hpp ../types.hpp ../create2.hpp ../kernelargs.hpp
+	$(CC) $(CFLAGS) $(CDEFINES) test_create3.cpp $(LDFLAGS) -o $@
 
 # HASH160, the bech32 layout and checksum, and the two bech32 scorers, against
 # bitcoin.hpp and the real Mode — the host's half of the agreement.

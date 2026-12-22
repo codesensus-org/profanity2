@@ -73,6 +73,10 @@ class Dispatcher {
 			// bytes of salt it writes over, as the words the kernel copies in.
 			CLMemory<cl_uint> m_memCreate2;
 
+			// CREATE3 only: the preimage of the factory's hash of the salt,
+			// likewise. Unread when the factory takes the salt as it is.
+			CLMemory<cl_uint> m_memCreate3Salt;
+
 			// Seed and round information
 			cl_ulong4 m_clSeed;
 			cl_ulong4 m_clSeedX;

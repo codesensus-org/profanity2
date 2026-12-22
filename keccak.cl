@@ -172,6 +172,53 @@ void sha3_keccakf(ethhash * const h)
 	}
 }
 
+/* Keccak-f[1600] with the last round truncated to the first 32 bytes, which is
+ * a whole keccak256 digest rather than the address at the end of one: for a
+ * hash that goes on to be hashed again, as a CREATE3 factory hashes the salt it
+ * is handed before using it.
+ *
+ * In the result, h->q[0] through h->q[3] hold the digest. Every other lane is
+ * left in an intermediate state.
+ */
+void sha3_keccakf_digest(ethhash * const h)
+{
+	ulong * const st = (ulong * const)&h->q[0];
+	h->d[33] ^= 0x80000000;
+	ulong t0, t1, t2, t3, t4;
+
+	for (int i = 0; i < 23; ++i) {
+		THETA(st[0], st[5], st[10], st[15], st[20], st[1], st[6], st[11], st[16], st[21], st[2], st[7], st[12], st[17], st[22], st[3], st[8], st[13], st[18], st[23], st[4], st[9], st[14], st[19], st[24]);
+		RHOPI(st[0], st[5], st[10], st[15], st[20], st[1], st[6], st[11], st[16], st[21], st[2], st[7], st[12], st[17], st[22], st[3], st[8], st[13], st[18], st[23], st[4], st[9], st[14], st[19], st[24]);
+		KHI(st[0], st[5], st[10], st[15], st[20], st[1], st[6], st[11], st[16], st[21], st[2], st[7], st[12], st[17], st[22], st[3], st[8], st[13], st[18], st[23], st[4], st[9], st[14], st[19], st[24]);
+		IOTA(st[0], keccakf_rndc[i]);
+	}
+
+	// Round 24, partial: sha3_keccakf's, and lane zero as well.
+	{
+		TH_ELT(t0, st[4], st[9], st[14], st[19], st[24], st[1], st[6], st[11], st[16], st[21]);
+		TH_ELT(t1, st[0], st[5], st[10], st[15], st[20], st[2], st[7], st[12], st[17], st[22]);
+		TH_ELT(t2, st[1], st[6], st[11], st[16], st[21], st[3], st[8], st[13], st[18], st[23]);
+		TH_ELT(t3, st[2], st[7], st[12], st[17], st[22], st[4], st[9], st[14], st[19], st[24]);
+		TH_ELT(t4, st[3], st[8], st[13], st[18], st[23], st[0], st[5], st[10], st[15], st[20]);
+
+		ulong s00 = st[0]  ^ t0;
+		ulong s11 = st[6]  ^ t1;
+		ulong s22 = st[12] ^ t2;
+		ulong s33 = st[18] ^ t3;
+		ulong s44 = st[24] ^ t4;
+
+		ulong s10 = rotate(s11, (ulong)44);
+		ulong s20 = rotate(s22, (ulong)43);
+		ulong s30 = rotate(s33, (ulong)21);
+		ulong s40 = rotate(s44, (ulong)14);
+
+		st[0] = s00 ^ (~s10 & s20) ^ keccakf_rndc[23];
+		st[1] = s10 ^ (~s20 & s30);
+		st[2] = s20 ^ (~s30 & s40);
+		st[3] = s30 ^ (~s40 & s00);
+	}
+}
+
 // ==== sparse-first-round specialisations (EOA + contract), bit-exact with sha3_keccakf ====
 
 /*

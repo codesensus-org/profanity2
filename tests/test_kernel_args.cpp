@@ -55,6 +55,17 @@ static const Expected g_create2[] = {
 	{ CREATE2_ARG_COUNTER_BASE, "counterBase" },
 };
 
+static const Expected g_create3[] = {
+	{ CREATE3_ARG_RESULT, "pResult" },
+	{ CREATE3_ARG_DATA1, "data1" },
+	{ CREATE3_ARG_DATA2, "data2" },
+	{ CREATE3_ARG_SCORE_MAX, "scoreMax" },
+	{ CREATE3_ARG_APPEND, "bAppend" },
+	{ CREATE3_ARG_TEMPLATE, "pTemplate" },
+	{ CREATE3_ARG_SALT, "pSalt" },
+	{ CREATE3_ARG_COUNTER_BASE, "counterBase" },
+};
+
 static std::string argName(cl_kernel kernel, const cl_uint index) {
 	size_t size = 0;
 	clCheck(clGetKernelArgInfo(kernel, index, CL_KERNEL_ARG_NAME, 0, NULL, &size), "clGetKernelArgInfo(size)");
@@ -111,6 +122,7 @@ int main() {
 	int failures = 0;
 	int iterate = 0;
 	int create2 = 0;
+	int create3 = 0;
 
 	std::stringstream ss(names);
 	std::string name;
@@ -121,16 +133,19 @@ int main() {
 		} else if (name.rfind("profanity_create2_score_", 0) == 0) {
 			failures += checkKernel(s.program, name, g_create2, CREATE2_ARG_COUNT);
 			++create2;
+		} else if (name.rfind("profanity_create3_score_", 0) == 0) {
+			failures += checkKernel(s.program, name, g_create3, CREATE3_ARG_COUNT);
+			++create3;
 		}
 	}
 
 	// A program with none of either would pass everything above by checking
 	// nothing, which is what renaming the kernels would quietly turn this into.
-	if (iterate == 0 || create2 == 0) {
-		std::printf("FAIL found %d iterate and %d CREATE2 scoring kernels; expected some of each\n", iterate, create2);
+	if (iterate == 0 || create2 == 0 || create3 == 0) {
+		std::printf("FAIL found %d iterate, %d CREATE2 and %d CREATE3 scoring kernels; expected some of each\n", iterate, create2, create3);
 		++failures;
 	}
 
-	std::printf("%d iterate and %d CREATE2 scoring kernels checked: %s\n", iterate, create2, failures ? "FAIL" : "PASS");
+	std::printf("%d iterate, %d CREATE2 and %d CREATE3 scoring kernels checked: %s\n", iterate, create2, create3, failures ? "FAIL" : "PASS");
 	return failures ? 1 : 0;
 }

@@ -133,6 +133,8 @@ std::string Mode::transformName() const {
 			return "Contract";
 		case CREATE2:
 			return "Create2";
+		case CREATE3:
+			return "Create3";
 		case BITCOIN:
 			return "Bitcoin";
 		default:
@@ -148,9 +150,15 @@ std::string Mode::transformName() const {
 std::string Mode::kernelName() const {
 	const std::string prefix = (this->target == CREATE2)
 		? "profanity_create2_score_"
+		: (this->target == CREATE3)
+		? "profanity_create3_score_"
 		: "profanity_iterate_score_";
 
 	return prefix + this->scorer;
+}
+
+bool Mode::isSaltSearch() const {
+	return this->target == CREATE2 || this->target == CREATE3;
 }
 
 Mode Mode::leadingRange(const cl_uchar min, const cl_uchar max) {
