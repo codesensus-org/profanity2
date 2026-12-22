@@ -47,6 +47,9 @@ typedef struct {
 	// moves the counter to bytes 8 to 15. See PROFANITY_SALT_TAIL.
 	cl_uchar saltTail[16];
 	cl_uchar tailed;
+	// CREATE3 only: how many of the proxy's nonces to score, from 1. Zero is
+	// read as one. See PROFANITY_CREATE3_MAX_NONCES.
+	cl_uchar nonces;
 } create2;
 
 /* The preimage as the words a kernel copies into its hash state. The 0x01 that
@@ -152,6 +155,19 @@ inline size_t create3SaltCounter(const cl_uchar saltPrefix, const size_t counter
  * nonce in 4 to 7, and the first four zero. Where the counter starts in the
  * salt, either way: */
 #define PROFANITY_SALT_TAIL 16
+
+/* A factory that lets the deployer pick which of its proxy's nonces deploys
+ * the contract — Many Zeros mints with a uint8 `nonce` and deploys at proxy
+ * nonce `nonce + 1` — makes every proxy worth that many addresses, each one
+ * CREATE hash away from it. So the CREATE2 hash behind a proxy is paid once
+ * and shared out over all of them. Up to 127: every nonce from 1 to 0x7f is
+ * one byte of RLP, which keeps the CREATE preimage to the three lanes
+ * sha3_keccakf_contract is specialised for, and by 127 the CREATE2 hash is
+ * already under a percent of what an address costs. */
+#define PROFANITY_CREATE3_MAX_NONCES 127
+inline size_t create3Nonces(const create2 & fixed) {
+	return fixed.nonces == 0 ? 1 : fixed.nonces;
+}
 inline size_t saltCounterAt(const create2 & fixed) {
 	return fixed.tailed ? 8 : 24;
 }

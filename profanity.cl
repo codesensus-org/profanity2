@@ -2074,7 +2074,9 @@ static inline void profanity_create3_tailed(__constant const uint * const pTempl
 }
 #endif
 
-static inline void profanity_create3(__constant const uint * const pTemplate, __constant const uint * const pSalt, const ulong counter, uint * const address) {
+// The proxy a salt deploys, which is everything but the last hash: the
+// contract is wherever the proxy's CREATE puts it, at whichever of its nonces.
+static inline void profanity_create3_proxy(__constant const uint * const pTemplate, __constant const uint * const pSalt, const ulong counter, uint * const address) {
 #if PROFANITY_CREATE3_SALT_PREFIX == 0
 	(void) pSalt;
 #if PROFANITY_CREATE3_COUNTER_LANE != PROFANITY_CREATE2_COUNTER_LANE
@@ -2133,11 +2135,17 @@ static inline void profanity_create3(__constant const uint * const pTemplate, __
 	address[3] = h.d[6];
 	address[4] = h.d[7];
 #endif
-
-	profanity_contract(address, 0x01);
 }
 
-// As PROFANITY_CREATE2_KERNEL, with the salt's hash template after the proxy's.
+// How many of the proxy's nonces each salt is scored at, from 1 — see
+// PROFANITY_CREATE3_MAX_NONCES. A result says which in foundVariant, as the
+// nonce less one, which is otherwise always zero for a salt search.
+#if !defined(PROFANITY_CREATE3_NONCES)
+#define PROFANITY_CREATE3_NONCES 1
+#endif
+
+// As PROFANITY_CREATE2_KERNEL, with the salt's hash template after the proxy's,
+// and every proxy scored at each of the nonces it can deploy from.
 #define PROFANITY_CREATE3_KERNEL(NAME) \
 __kernel void profanity_create3_score_##NAME( \
 		__global result * const pResult, \
@@ -2150,11 +2158,17 @@ __kernel void profanity_create3_score_##NAME( \
 		const ulong counterBase) { \
 	const size_t id = get_global_id(0); \
 	const ulong counter = counterBase + (ulong)id * PROFANITY_ROUNDS; \
+	uint proxy[5]; \
 	uint address[5]; \
 	for (uint round = 0; round < PROFANITY_ROUNDS; ++round) { \
-		profanity_create3(pTemplate, pSalt, counter + round, address); \
-		const int score = profanity_score_fn_##NAME(address, data1, data2); \
-		profanity_result_update(id, round, 0, address, pResult, score, scoreMax, bAppend); \
+		profanity_create3_proxy(pTemplate, pSalt, counter + round, proxy); \
+		for (uint nonce = 1; nonce <= PROFANITY_CREATE3_NONCES; ++nonce) { \
+			address[0] = proxy[0]; address[1] = proxy[1]; address[2] = proxy[2]; \
+			address[3] = proxy[3]; address[4] = proxy[4]; \
+			profanity_contract(address, nonce); \
+			const int score = profanity_score_fn_##NAME(address, data1, data2); \
+			profanity_result_update(id, round, nonce - 1, address, pResult, score, scoreMax, bAppend); \
+		} \
 	} \
 }
 

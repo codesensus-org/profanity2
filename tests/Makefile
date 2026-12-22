@@ -45,8 +45,8 @@ test_scoring.x64: test_scoring.cpp testutil.hpp ../types.hpp ../Mode.hpp ../Mode
 test_create2.x64: test_create2.cpp testutil.hpp ../types.hpp ../create2.hpp ../Mode.hpp
 	$(CC) $(CFLAGS) $(CDEFINES) test_create2.cpp $(LDFLAGS) -o $@
 
-test_create3.x64: test_create3.cpp testutil.hpp ../types.hpp ../create2.hpp ../kernelargs.hpp
-	$(CC) $(CFLAGS) $(CDEFINES) test_create3.cpp $(LDFLAGS) -o $@
+test_create3.x64: test_create3.cpp testutil.hpp ../types.hpp ../create2.hpp ../kernelargs.hpp ../Mode.hpp ../Mode.cpp
+	$(CC) $(CFLAGS) $(CDEFINES) test_create3.cpp ../Mode.cpp $(LDFLAGS) -o $@
 
 # HASH160, the bech32 layout and checksum, and the two bech32 scorers, against
 # bitcoin.hpp and the real Mode — the host's half of the agreement.

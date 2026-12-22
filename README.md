@@ -67,7 +67,10 @@ with their caller first (ZeframLou's CREATE3Factory, CreateX, Axelar). A salt
 hashed that way costs three keccaks rather than CREATE3's two and CREATE2's one.
 `--salt-tail` fixes the salt's second half instead of its first, for factories
 that fill it in themselves — 1inch's Address NFT, whose `mint` takes the first
-16 bytes as its "magic".
+16 bytes as its "magic". `--nonces N` scores each proxy at its first N nonces rather
+than at nonce 1, for a factory that lets the deployer pick (Many Zeros mints
+with a nonce and deploys at that plus one): one CREATE2 hash is then worth N
+addresses, which makes such a search about as fast as a CREATE2 one.
 
 **Bitcoin** — `--bech32` and `--bech32-count` (or `--bitcoin` with
 `--benchmark`) search for a native SegWit address: each key is hashed with

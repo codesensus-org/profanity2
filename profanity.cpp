@@ -270,6 +270,7 @@ int main(int argc, char * * argv) {
 		std::string strSaltHash;
 		std::string strSender;
 		std::string strSaltTail;
+		size_t nonces = 1;
 		std::string strCaller;
 		std::string strInitCodeHash;
 		int scoreMin = 0;
@@ -305,6 +306,7 @@ int main(int argc, char * * argv) {
 		argp.addSwitch('\0', "salt-hash", strSaltHash);
 		argp.addSwitch('\0', "sender", strSender);
 		argp.addSwitch('\0', "salt-tail", strSaltTail);
+		argp.addSwitch('\0', "nonces", nonces);
 		argp.addSwitch('a', "caller", strCaller);
 		argp.addSwitch('k', "init-code-hash", strInitCodeHash);
 		argp.addSwitch('z', "publicKey", strPublicKey);
@@ -440,8 +442,8 @@ int main(int argc, char * * argv) {
 			return 1;
 		}
 
-		if (!bMineCreate3 && (!strSaltHash.empty() || !strSender.empty() || !strSaltTail.empty())) {
-			std::cout << "error: --salt-hash, --sender and --salt-tail say nothing without --create3" << std::endl;
+		if (!bMineCreate3 && (!strSaltHash.empty() || !strSender.empty() || !strSaltTail.empty() || nonces != 1)) {
+			std::cout << "error: --salt-hash, --sender, --salt-tail and --nonces say nothing without --create3" << std::endl;
 			return 1;
 		}
 
@@ -501,6 +503,12 @@ int main(int argc, char * * argv) {
 
 					clCreate2.tailed = 1;
 				}
+
+				if (nonces < 1 || nonces > PROFANITY_CREATE3_MAX_NONCES) {
+					std::cout << "error: --nonces is between 1 and " << PROFANITY_CREATE3_MAX_NONCES << ", got " << nonces << std::endl;
+					return 1;
+				}
+				clCreate2.nonces = (cl_uchar) nonces;
 
 				if (clCreate2.saltPrefix == 0 && !strSender.empty()) {
 					std::cout << "error: --sender is what --salt-hash packed or abi hash the salt with, and the salt is not hashed" << std::endl;
@@ -587,6 +595,7 @@ int main(int argc, char * * argv) {
 					// factory, when the salt goes in unhashed.
 					+ " -D PROFANITY_CREATE3_COUNTER_LANE=" + toString((21 + saltCounterAt(clCreate2)) / 8)
 					+ " -D PROFANITY_CREATE3_COUNTER_SHIFT=" + toString(((21 + saltCounterAt(clCreate2)) % 8) * 8)
+					+ " -D PROFANITY_CREATE3_NONCES=" + toString(create3Nonces(clCreate2))
 				: "")
 			+ " -D PROFANITY_VARIANTS=" + toString(variants)
 			+ " -D PROFANITY_ROUNDS=" + toString(rounds)

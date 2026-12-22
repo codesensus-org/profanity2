@@ -29,6 +29,7 @@
 #include "testutil.hpp"
 
 #include "../kernelargs.hpp"
+#include "../Mode.hpp"
 
 static int g_failures = 0;
 
@@ -295,6 +296,108 @@ static void testCounterMapping(const ClSetup & s, const Vector & v) {
 	}
 }
 
+/* ------------------------------------------------------------------------ */
+
+// A nonce search scores every proxy at each of its first PROFANITY_CREATE3_NONCES
+// nonces and says which in foundVariant, as the nonce less one. Many Zeros is
+// the factory it is for: these are its own computeAddress(salt, nonce - 1) on
+// mainnet for the salt 0x1234...7890 00000000 0000000000000abc, the first and
+// last of them asked of the contract itself.
+static void testNonces() {
+	struct NonceVector { cl_uint nonce; const char * expected; };
+	static const NonceVector expected[] = {
+		{ 1, "7a2a2837aea7eaa66566208fc4587f1a0236940a" },
+		{ 2, "abaf5cd433d2615e522009fe4b0f1fbc23808595" },
+		{ 64, "4f70edbb49b5df7c9a6e7e8e033d472fe64bba44" },
+		{ 127, "90aab0ed7664c5eed38cab3ccb40af300e8558c0" },
+	};
+	const int nonces = PROFANITY_CREATE3_MAX_NONCES;
+
+	ClSetup s = clSetup(create3Options(0, false) + " -D PROFANITY_CREATE3_NONCES=" + std::to_string(nonces));
+
+	create2 fixed;
+	std::memset(&fixed, 0, sizeof(fixed));
+	const auto factory = fromHex("000000000000b361194cfe6312ee3210d53c15aa");
+	const auto caller = fromHex("1234567890123456789012345678901234567890");
+	const auto proxyHash = fromHex("1decbcf04b355d500cbc3bd83c892545b4df34bd5b2c9d91b9f7f8165e2095c3");
+	std::copy(factory.begin(), factory.end(), fixed.factory);
+	std::copy(caller.begin(), caller.end(), fixed.caller);
+	std::copy(proxyHash.begin(), proxyHash.end(), fixed.initCodeHash);
+
+	cl_uchar salt[32] = { 0 };
+	std::copy(fixed.caller, fixed.caller + 20, salt);
+	cl_uint words[PROFANITY_CREATE2_WORDS];
+	cl_uint saltWords[PROFANITY_CREATE3_SALT_WORDS];
+	buildCreate2Template(words, fixed, salt);
+	buildCreate3SaltTemplate(saltWords, fixed, salt);
+
+	cl_int err;
+	cl_mem templateBuf = clCreateBuffer(s.context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, sizeof(words), words, &err);
+	cl_mem saltBuf = clCreateBuffer(s.context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, sizeof(saltWords), saltWords, &err);
+	clCheck(err, "clCreateBuffer");
+
+	cl_kernel kernel = clCreateKernel(s.program, "profanity_create3_score_matching", &err);
+	clCheck(err, "clCreateKernel");
+
+	int failures = 0;
+
+	// One launch per expected address, masked in full so that only it clears
+	// the floor: a launch's PROFANITY_TEST_ROUNDS x 127 addresses would overrun
+	// a result buffer of 40 otherwise. What comes back has to be that address,
+	// at that nonce, in the round the counter was searched in, and nowhere else.
+	for (const NonceVector & e : expected) {
+		const Mode mode = Mode::matching(e.expected);
+
+		std::vector<result> results(PROFANITY_TEST_MAX_SCORE + 1);
+		std::memset(results.data(), 0, results.size() * sizeof(result));
+
+		cl_mem resultBuf = clCreateBuffer(s.context, CL_MEM_READ_WRITE | CL_MEM_COPY_HOST_PTR, results.size() * sizeof(result), results.data(), &err);
+		cl_mem data1Buf = clCreateBuffer(s.context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, sizeof(mode.data1), (void *) mode.data1, &err);
+		cl_mem data2Buf = clCreateBuffer(s.context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, sizeof(mode.data2), (void *) mode.data2, &err);
+		clCheck(err, "clCreateBuffer");
+
+		const cl_uchar scoreMax = 39;
+		const cl_uchar bAppend = 1;
+		const cl_ulong counterBase = 0x0abc;
+		const size_t globalSize = 1;
+
+		clCheck(clSetKernelArg(kernel, CREATE3_ARG_RESULT, sizeof(cl_mem), &resultBuf), "arg");
+		clCheck(clSetKernelArg(kernel, CREATE3_ARG_DATA1, sizeof(cl_mem), &data1Buf), "arg");
+		clCheck(clSetKernelArg(kernel, CREATE3_ARG_DATA2, sizeof(cl_mem), &data2Buf), "arg");
+		clCheck(clSetKernelArg(kernel, CREATE3_ARG_SCORE_MAX, sizeof(cl_uchar), &scoreMax), "arg");
+		clCheck(clSetKernelArg(kernel, CREATE3_ARG_APPEND, sizeof(cl_uchar), &bAppend), "arg");
+		clCheck(clSetKernelArg(kernel, CREATE3_ARG_TEMPLATE, sizeof(cl_mem), &templateBuf), "arg");
+		clCheck(clSetKernelArg(kernel, CREATE3_ARG_SALT, sizeof(cl_mem), &saltBuf), "arg");
+		clCheck(clSetKernelArg(kernel, CREATE3_ARG_COUNTER_BASE, sizeof(cl_ulong), &counterBase), "arg");
+
+		clCheck(clEnqueueNDRangeKernel(s.queue, kernel, 1, NULL, &globalSize, NULL, 0, NULL, NULL), "clEnqueueNDRangeKernel");
+		clCheck(clEnqueueReadBuffer(s.queue, resultBuf, CL_TRUE, 0, results.size() * sizeof(result), results.data(), 0, NULL, NULL), "clEnqueueReadBuffer");
+
+		clReleaseMemObject(resultBuf);
+		clReleaseMemObject(data1Buf);
+		clReleaseMemObject(data2Buf);
+
+		const result & r = results[1];
+		if (results[0].found != 1 || r.foundRound != 0 || r.foundVariant + 1 != e.nonce || toHex(r.foundHash, 20) != e.expected) {
+			++failures;
+			std::printf("FAIL  nonce %u: %u result(s), the first round %u nonce %u at 0x%s\n      expected 0x%s\n",
+				e.nonce, results[0].found, r.foundRound, r.foundVariant + 1, toHex(r.foundHash, 20).c_str(), e.expected);
+		}
+	}
+
+	clReleaseKernel(kernel);
+	clReleaseMemObject(templateBuf);
+	clReleaseMemObject(saltBuf);
+	clReleaseProgram(s.program);
+	clReleaseCommandQueue(s.queue);
+	clReleaseContext(s.context);
+
+	g_failures += failures;
+	if (failures == 0) {
+		std::printf("PASS  nonces: Many Zeros at proxy nonces 1, 2, 64 and 127, each found once where it belongs\n");
+	}
+}
+
 int main() {
 	struct Build { int prefix; bool tailed; };
 	static const Build builds[] = { { 0, false }, { 20, false }, { 32, false }, { 0, true }, { 32, true } };
@@ -326,6 +429,8 @@ int main() {
 		clReleaseCommandQueue(s.queue);
 		clReleaseContext(s.context);
 	}
+
+	testNonces();
 
 	std::printf("\n%s\n", g_failures ? "FAILED" : "all CREATE3 vectors reproduced");
 	return g_failures ? 1 : 0;

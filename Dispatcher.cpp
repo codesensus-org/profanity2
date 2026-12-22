@@ -125,7 +125,7 @@ static std::string saltFor(const cl_uchar * const salt, const cl_ulong counter, 
 // `what` names the thing the finder has to keep — the private key to add to
 // their seed, or the salt to deploy with — and is what the worker reads the
 // line for, so it is the same word on every line of a run.
-static void printResult(const std::string & what, const std::string & value, const result & r, const cl_uchar score, const std::chrono::time_point<std::chrono::steady_clock> & timeStart, const Mode & mode) {
+static void printResult(const std::string & what, const std::string & value, const result & r, const cl_uchar score, const std::chrono::time_point<std::chrono::steady_clock> & timeStart, const Mode & mode, const std::string & extra = "") {
 	// Time delta
 	const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - timeStart).count();
 
@@ -134,7 +134,7 @@ static void printResult(const std::string & what, const std::string & value, con
 	std::cout << strVT100ClearLine << "  Time: " << std::setw(5) << seconds << "s";
 
 	std::cout << " Score: " << std::setw(2) << (int) score;
-	std::cout << ' ' << what << ": 0x" << value << ' ';
+	std::cout << ' ' << what << ": 0x" << value << ' ' << extra;
 
 	std::cout << mode.transformName();
 
@@ -309,7 +309,7 @@ Dispatcher::Dispatcher(cl_context & clContext, cl_program & clProgram, const Mod
 	, m_inverseStrip(inverseStrip)
 	, m_inverseGroup(inverseGroup)
 	, m_size(inverseSize*inverseMultiple)
-	, m_variants(mode.isSaltSearch() ? 1 : variants)
+	, m_variants(mode.target == CREATE3 ? create3Nonces(clCreate2) : mode.isSaltSearch() ? 1 : variants)
 	, m_rounds(rounds)
 	, m_clScoreMax(clScoreMin > 0 ? clScoreMin : mode.score)
 	, m_clScoreMin(clScoreMin)
@@ -725,7 +725,13 @@ void Dispatcher::report(Device & d, const result & r, const cl_uchar score) {
 		// enqueued a launch after the one that produced them.
 		const cl_ulong counter = d.m_counterFound + (cl_ulong)r.foundId * m_rounds + r.foundRound;
 
-		printResult("Salt", saltFor(d.m_salt, counter, saltCounterAt(m_create2)), r, score, timeStart, m_mode);
+		// Under a nonce search, which of the proxy's nonces deploys there. Left
+		// off otherwise, so a line reads as it always has.
+		const std::string nonce = m_mode.target == CREATE3 && create3Nonces(m_create2) > 1
+			? "Nonce: " + toString(r.foundVariant + 1) + " "
+			: "";
+
+		printResult("Salt", saltFor(d.m_salt, counter, saltCounterAt(m_create2)), r, score, timeStart, m_mode, nonce);
 		return;
 	}
 

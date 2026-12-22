@@ -127,6 +127,13 @@ usage: ./profanity2 [OPTIONS]
                             fills it with the low half of keccak256(account)
                             and takes the first as the "magic" to mint with.
                             Not with --caller.
+    --nonces <n>            Score the contract the proxy deploys at each of its
+                            nonces 1 to n, up to 127, rather than at 1 alone,
+                            for a factory that lets you choose: Many Zeros
+                            deploys at its mint nonce plus one. Each result
+                            then says Nonce: and the proxy nonce it is at.
+                            Every proxy is worth n addresses for one CREATE2
+                            hash, so this is nearly twice as fast per address.
     -a, --caller            As for --create2. CreateX wants it, and wants it to
                             be the sender, to hash the salt as abi above; byte
                             20 of every salt is left zero, which CreateX reads
